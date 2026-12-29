@@ -134,7 +134,7 @@ test "an account menu without a member is no profile" {
 }
 
 test "native streams ask as a guest and must serve the last byte" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, SixLine.Canned("") } {
         let url = "https://media.example.invalid/play?clen=5000&dur=9"
         let format = "{\"url\":\"$url\",\"mimeType\":\"audio/webm; codecs=opus\",\"bitrate\":1000}"
         let player = "{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"adaptiveFormats\":[$format]}}"
@@ -278,7 +278,7 @@ test "a podcast episode on the home page is something to play" {
 }
 
 test "a guest that is turned away is replaced a few times before giving up" {
-    provide { http.Client.Stub(.empty()) } {
+    provide { SixLine.Canned(""), http.Client.Stub(.empty()) } {
         http.ClientStubCtrl.on_post("/youtubei/v1/visitor_id", 200, "{\"responseContext\":{\"visitorData\":\"g1\"}}")
         http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, "{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\"}}")
         let guest = "old"
@@ -290,13 +290,49 @@ test "a guest that is turned away is replaced a few times before giving up" {
 }
 
 test "a network that YouTube checks for bots is not asked again and again" {
-    provide { http.Client.Stub(.empty()) } {
+    provide { SixLine.Canned(""), http.Client.Stub(.empty()) } {
         http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, "{\"playabilityStatus\":{\"status\":\"UNPLAYABLE\",\"reason\":\"Sign in to confirm you’re not a bot\"}}")
         let guest = "old"
         assert (try resolve_native(mut guest, "v1")) is .Err(.Refused)
         assert guest.is_empty() && http.ClientStubCtrl.requests().len() == 1
         assert Error.Refused.message().contains("this network")
     }
+}
+
+test "a song refused over IPv4 is asked for once more over IPv6 with the same guest" {
+    let format = "{\"url\":\"https://media.example.invalid/play?clen=5000&dur=9\",\"mimeType\":\"audio/webm; codecs=opus\",\"bitrate\":1000}"
+    let open = "{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"adaptiveFormats\":[$format]}}"
+    let shut = "{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm you’re not a bot\"}}"
+    for (answer, plays) in [(open, true), (shut.clone(), false)] {
+        provide { SixLine.Canned(answer), http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, shut)
+            http.ClientStubCtrl.on_get("/play", 206, "ab")
+            let guest = "old"
+            let got = try resolve_native(mut guest, "v1")
+            assert got is .Ok(_) == plays && got is .Err(.Refused) != plays
+            assert guest == (if plays { "old" } else { "" })
+        }
+    }
+}
+
+test "only a public IPv6 address is dialed" {
+    assert six_address(["142.250.0.1", "::1", "fe80::1", "2a00:1450:4001:81b::200a"]) is .Some(_)
+    assert six_address(["142.250.0.1", "::1", "fd00::1"]) is .None && six_address([]) is .None
+}
+
+priv fn read_answer(raw: str) -> Option<str> {
+    let .Some(body) = (try body_of(std.bytes.of_str(raw).view_of())).ok() else { return .None }
+    (try std.text.from_utf8(body)).ok()
+}
+
+test "an answer over IPv6 counts only when it is whole and good" {
+    assert read_answer("HTTP/1.0 200 OK\r\nServer: x\r\n\r\n{}\r\n\r\n") == .Some("{}\r\n\r\n")
+    for bad in ["", "HTTP/1.0 200 OK\r\n", "HTTP/1.0 403 Forbidden\r\n\r\n{}", "nonsense\r\n\r\n{}", "HTTP/1.0\r\n\r\n{}"] { assert read_answer(bad) is .None }
+}
+
+test "a server that closes without a TLS goodbye still ends its answer" {
+    assert is_over(.Ended) && is_over(.Failed { error: .Truncated { at: .Connected } })
+    assert !is_over(.Blocked)
 }
 
 priv fn player_answer(status: str) -> str { "{\"playabilityStatus\":{\"status\":\"$status\"}}" }

@@ -4,7 +4,7 @@ namespace bloodym
 pub enum Verdict { Good, Broken, Blocked }
 
 priv const LIVE_QUERY: str = "bach cello suite"
-priv const LIVE_SONGS: u64 = 3
+priv const LIVE_SONGS: u64 = 5
 priv const LIVE_STEPS: u64 = 80
 priv const LIVE_STEP_MS: i64 = 250
 priv const LIVE_HEARD_MS: u64 = 3_000
@@ -61,23 +61,25 @@ priv fn play_stream(info: core.StreamInfo) -> Verdict needs { audio.Native, std.
     note("play", if heard { .Good } else { .Broken }, "${info.mime}, ${snap.pos_ms} ms played, ${snap.frames_decoded} frames")
 }
 
-priv fn check_song(mut guest: str, id: str) -> Verdict needs { http.Client, audio.Native, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+priv fn check_song(mut guest: str, id: str) -> Verdict needs { http.Client, innertube.SixLine, audio.Native, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     match try innertube.resolve_stream(mut guest, id) {
         .Ok(info) => if info.from_fallback { note("stream", .Broken, "only yt-dlp could open $id") } else { play_stream(info) }
         .Err(e) => note("stream", judge(e), "$id: $e")
     }
 }
 
-priv fn check_songs(songs: Vec<core.Track>) -> Verdict needs { http.Client, audio.Native, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+priv fn check_songs(songs: Vec<core.Track>) -> Verdict needs { http.Client, innertube.SixLine, audio.Native, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     let guest = ""
+    let turned: Vec<Verdict> = []
     for i in 0..std.num.min(songs.len(), LIVE_SONGS) {
         let found = check_song(mut guest, songs[i].id)
-        if found != .Broken { return found }
+        if found == .Good { return found }
+        turned.push(found)
     }
-    .Broken
+    worst(turned)
 }
 
-priv fn check_playing() -> Verdict needs { http.Client, audio.Native, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+priv fn check_playing() -> Verdict needs { http.Client, innertube.SixLine, audio.Native, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     match try innertube.search_songs(LIVE_QUERY) {
         .Ok(songs) => {
             let found = note_count("search", songs.len())
@@ -103,7 +105,7 @@ priv fn check_lock(helper: str) -> Verdict needs { http.Client, std.sys.Env, std
     note("premium", .Good, "the player script unlocks")
 }
 
-pub fn run_live_check(helper: str) -> u8 needs { std.sys.Host, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock } {
+pub fn run_live_check(helper: str) -> u8 needs { std.sys.Host, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine } {
     let found: Vec<Verdict> = [check_home(), check_playing()]
     if !helper.is_empty() { found.push(check_lock(helper)) }
     let all = worst(found)

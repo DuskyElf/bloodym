@@ -23,7 +23,7 @@ priv fn run_cli_search(query: str) -> u8 needs { http.Client, std.sys.Stdio } {
 }
 
 priv fn run_tui_session(move initial: core.State, load_home: bool, null_audio: bool, save_path: str) -> u8 needs {
-    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, std.tasks.Tasks
+    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, std.tasks.Tasks
 } {
     let config = tui.RunConfig { title: "Bloodym", mouse: true }
     let rt = tui.Runtime.new<core.Msg>(120, 36, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
@@ -109,7 +109,7 @@ priv fn is_headless_flag(flag: str) -> bool {
 }
 
 priv fn dispatch_flag(args: Vec<str>) -> u8 needs {
-    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, std.tasks.Tasks
+    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, std.tasks.Tasks
 } {
     if is_headless_flag(args[0]) { return run_headless_cmd(args) }
     if args[0] == "--demo" {
@@ -122,7 +122,7 @@ priv fn dispatch_flag(args: Vec<str>) -> u8 needs {
 }
 
 priv fn dispatch_args(args: Vec<str>) -> u8 needs {
-    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, std.tasks.Tasks
+    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, std.tasks.Tasks
 } {
     if args.is_empty() {
         let cfg = config_dir()
@@ -144,6 +144,7 @@ pub fn main() -> u8 {
         terminal.TermWakeSys,
         audio.Native,
         innertube.JscUnlock,
+        innertube.SixLine.Live,
     } {
         provide { http.HostLookup.CachedWithKey(dns_key, 300_000_000_000u64) } {
             provide { http.Client.Live } {

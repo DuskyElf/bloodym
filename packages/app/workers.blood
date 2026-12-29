@@ -48,7 +48,7 @@ pub fn library_worker(asks: std.sync.Channel<core.Ask>, inbox: std.sync.Channel<
     }
 }
 
-pub fn stream_worker(lane: innertube.StreamQueue, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.JscUnlock, terminal.TermWakeSys } {
+pub fn stream_worker(lane: innertube.StreamQueue, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.JscUnlock, innertube.SixLine, terminal.TermWakeSys } {
     let desk = innertube.Desk {}
     while lane.next(mut desk) is .Some(news) {
         for msg in news { emit_msg(inbox, waker, msg.clone()) }

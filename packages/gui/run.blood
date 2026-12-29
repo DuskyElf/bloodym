@@ -256,7 +256,7 @@ priv fn window_loop(mut s: State, l: Lines, fonts: str) -> u8 needs { ui.WindowH
     if dressed { 0 } else { 2 }
 }
 
-priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.ProcSys, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock, Glass, NowCenter, std.tasks.Tasks } {
+priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.ProcSys, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, Glass, NowCenter, std.tasks.Tasks } {
     let status: u8 = 0
     scope {
         let library = fork { library_worker(launch.fixtures, l.errands, l.lyric_ids, l.inbox, l.wake) }
@@ -285,7 +285,7 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
     status
 }
 
-pub fn run_window(move s: State, launch: Launch) -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.ProcSys, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock, Glass, NowCenter, std.tasks.Tasks } {
+pub fn run_window(move s: State, launch: Launch) -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.ProcSys, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, Glass, NowCenter, std.tasks.Tasks } {
     let l = Lines.open()
     defer l.release()
     let status: u8 = 0

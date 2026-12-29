@@ -40,7 +40,7 @@ priv fn line_of(msg: core.Msg) -> str {
 
 priv fn told(news: Option<Vec<core.Msg>>) -> Vec<str> { [line_of(m) for m in news ?? []] }
 
-priv fn hear_once(lane: StreamQueue) -> Vec<str> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock } {
+priv fn hear_once(lane: StreamQueue) -> Vec<str> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock, SixLine } {
     let desk = Desk {}
     told(lane.next(mut desk))
 }
@@ -57,7 +57,7 @@ priv layer NoPrograms: std.sys.Process {
 priv fn play(n: u32) -> core.Ask { .ResolveAndPlay { track_idx: n, video_id: "v$n" } }
 
 test "a resolve ends at its limit and ends at once when it is called off" {
-    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, SixLine.Canned(""), http.Client.Stub(.empty()) } {
         provide { GatedClient } {
             let stop = std.sync.WaitFlag.new()
             defer std.sync.WaitFlag.close(move stop)
@@ -70,7 +70,7 @@ test "a resolve ends at its limit and ends at once when it is called off" {
 }
 
 test "only the newest song that was asked for is resolved, and once" {
-    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, SixLine.Canned(""), http.Client.Stub(.empty()) } {
         stub_song()
         let lanes = StreamLanes.new()
         defer StreamLanes.release(move lanes)
@@ -84,7 +84,7 @@ test "only the newest song that was asked for is resolved, and once" {
 }
 
 test "a prefetch that has begun is kept for the song that waits, one still in line gives way" {
-    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, SixLine.Canned(""), http.Client.Stub(.empty()) } {
         stub_song()
         provide { GatedClient } {
             let lanes = StreamLanes.new()
@@ -110,7 +110,7 @@ test "a prefetch that has begun is kept for the song that waits, one still in li
 }
 
 test "a failure is told with its reason, a song that was dropped says nothing" {
-    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, SixLine.Canned(""), http.Client.Stub(.empty()) } {
         provide { NoPrograms } {
             let lanes = StreamLanes.new()
             defer StreamLanes.release(move lanes)
@@ -127,7 +127,7 @@ test "a failure is told with its reason, a song that was dropped says nothing" {
 }
 
 test "a drop ends a running prefetch too, so its song is resolved anew when it is played" {
-    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, SixLine.Canned(""), http.Client.Stub(.empty()) } {
         stub_song()
         provide { GatedClient } {
             let lanes = StreamLanes.new()
@@ -152,7 +152,7 @@ test "a drop ends a running prefetch too, so its song is resolved anew when it i
 }
 
 test "a promoted prefetch that is replaced says so" {
-    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, SixLine.Canned(""), http.Client.Stub(.empty()) } {
         provide { GatedClient } {
             let lanes = StreamLanes.new()
             defer StreamLanes.release(move lanes)
@@ -172,7 +172,7 @@ test "a promoted prefetch that is replaced says so" {
 }
 
 test "stream lanes share one visitor id across now and ahead" {
-    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, http.Client.Stub(.empty()) } {
+    provide { std.sys.Host, std.tasks.PoolTasks, JscUnlock, SixLine.Canned(""), http.Client.Stub(.empty()) } {
         stub_song()
         let lanes = StreamLanes.new()
         defer StreamLanes.release(move lanes)

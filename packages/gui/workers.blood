@@ -119,7 +119,7 @@ priv fn run_next(id: str, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str
     [.NextLoaded { video_id: id.clone(), tracks: next.tracks }]
 }
 
-pub fn stream_worker(lock: innertube.Lock, lane: innertube.StreamQueue, greet: bool, inbox: std.sync.Channel<core.Msg>, wake: Wake) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.JscUnlock, std.os.Libc } {
+pub fn stream_worker(lock: innertube.Lock, lane: innertube.StreamQueue, greet: bool, inbox: std.sync.Channel<core.Msg>, wake: Wake) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.JscUnlock, innertube.SixLine, std.os.Libc } {
     let desk = innertube.Desk { lock: lock.clone() }
     if greet { lane.greet(mut desk) }
     while lane.next(mut desk) is .Some(news) {

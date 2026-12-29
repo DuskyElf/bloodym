@@ -73,14 +73,14 @@ priv fn Desk.resolve_own(mut d: Desk, video_id: str) -> Option<core.StreamInfo> 
     d.unseal(sealed)
 }
 
-pub fn Desk.resolve(mut d: Desk, video_id: str) -> core.StreamInfo needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, JscUnlock } fails { Error } {
+pub fn Desk.resolve(mut d: Desk, video_id: str) -> core.StreamInfo needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, JscUnlock, SixLine } fails { Error } {
     if d.resolve_own(video_id) is .Some(info) { return info }
     resolve_stream(mut d.guest, video_id)?
 }
 
 pub const RESOLVE_BUDGET_NS: u64 = 25_000_000_000
 
-pub fn Desk.resolve_with(mut d: Desk, video_id: str, stop: std.sync.WaitFlag, budget_ns: u64) -> core.StreamInfo needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock } fails { Error } {
+pub fn Desk.resolve_with(mut d: Desk, video_id: str, stop: std.sync.WaitFlag, budget_ns: u64) -> core.StreamInfo needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock, SixLine } fails { Error } {
     let found: Result<core.StreamInfo, Error> = .Err(.Cancelled)
     let cut = false
     scope {

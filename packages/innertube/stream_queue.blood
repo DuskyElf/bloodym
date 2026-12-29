@@ -97,7 +97,7 @@ priv fn failure(id: str, track: Option<u32>, e: Error) -> Vec<core.Msg> {
     if e is .Cancelled { [] } else { [.StreamFailed { track_idx, reason: e.message() }] }
 }
 
-priv fn Turn.run(t: Turn, mut desk: Desk, track: Option<u32>) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock } {
+priv fn Turn.run(t: Turn, mut desk: Desk, track: Option<u32>) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock, SixLine } {
     t.begun.store(true, .Release)
     if t.stop.is_set() { return failure(t.id, track, .Cancelled) }
     let found = try desk.resolve_with(t.id, t.stop, RESOLVE_BUDGET_NS)
@@ -108,7 +108,7 @@ priv fn Turn.run(t: Turn, mut desk: Desk, track: Option<u32>) -> Vec<core.Msg> n
     }
 }
 
-priv fn do_job(mut desk: Desk, move job: StreamJob) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock } {
+priv fn do_job(mut desk: Desk, move job: StreamJob) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock, SixLine } {
     match move job {
         .Session(cookie) => {
             desk.seat(cookie)
@@ -138,7 +138,7 @@ pub fn StreamQueue.greet(q: StreamQueue, mut desk: Desk) needs { http.Client } {
     q.push_guest(desk.guest)
 }
 
-pub fn StreamQueue.next(q: StreamQueue, mut desk: Desk) -> Option<Vec<core.Msg>> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock } {
+pub fn StreamQueue.next(q: StreamQueue, mut desk: Desk) -> Option<Vec<core.Msg>> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock, SixLine } {
     let .Some(job) = (try q.jobs.recv()).ok() else { return .None }
     q.pull_guest(mut desk)
     let was = desk.plan

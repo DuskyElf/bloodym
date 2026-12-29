@@ -279,15 +279,41 @@ pub fn fetch_guest() -> str needs { http.Client } fails { Error } {
     parse_guest(raw.view_of())
 }
 
-pub fn resolve_innertube(guest: str, video_id: str) -> core.StreamInfo needs { http.Client } fails { Error } {
+priv const PLAYER_HOST: str = "youtubei.googleapis.com"
+priv const PLAYER_PATH: str = "/youtubei/v1/player?prettyPrint=false"
+
+priv fn player_body(guest: str, video_id: str) -> str {
     let context = PlayerContext { client: PlayerClient { visitorData: guest.clone() } }
-    let body = std.json.encode(PlayerBody { context, videoId: video_id.clone() })
-    let raw = post_json(PostSpec { url: "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", body, ua: PLAYER_UA })?
-    if parse_player(raw.view_of(), PLAYER_UA) is .Some(info) { return info }
-    if asks_for_human(raw.view_of()) { fail Error.Refused }
-    let status = parse_playability(raw.view_of())
+    std.json.encode(PlayerBody { context, videoId: video_id.clone() })
+}
+
+priv fn read_player(raw: [u8]) -> core.StreamInfo fails { Error } {
+    if parse_player(raw, PLAYER_UA) is .Some(info) { return info }
+    if asks_for_human(raw) { fail Error.Refused }
+    let status = parse_playability(raw)
     if status == "LOGIN_REQUIRED" { fail Error.Account { detail: status } }
     fail Error.Unplayable { detail: "no direct audio format, status $status" }
+}
+
+pub fn resolve_innertube(guest: str, video_id: str) -> core.StreamInfo needs { http.Client } fails { Error } {
+    let raw = post_json(PostSpec { url: "https://$PLAYER_HOST$PLAYER_PATH", body: player_body(guest, video_id), ua: PLAYER_UA })?
+    read_player(raw.view_of())?
+}
+
+priv fn resolve_over_six(guest: str, video_id: str) -> core.StreamInfo needs { SixLine } fails { Error } {
+    match try SixLine.post(PLAYER_HOST, PLAYER_PATH, PLAYER_UA, player_body(guest, video_id)) {
+        .Ok(raw) => read_player(raw.view_of())?
+        .Err(.Cancelled) => fail Error.Cancelled
+        .Err(_) => fail Error.Refused
+    }
+}
+
+priv fn resolve_either_way(guest: str, video_id: str) -> core.StreamInfo needs { http.Client, SixLine } fails { Error } {
+    match try resolve_innertube(guest, video_id) {
+        .Ok(info) => info.clone()
+        .Err(.Refused) => resolve_over_six(guest, video_id)?
+        .Err(e) => fail e.clone()
+    }
 }
 
 fn ask_own_player(account: Account, video_id: str, stamp: u64) -> Vec<u8> needs { http.Client, std.sys.Clock } fails { Error } {
@@ -340,15 +366,15 @@ pub fn resolve_ytdlp(video_id: str) -> Option<core.StreamInfo> needs { std.sys.P
     .Some(core.StreamInfo { url: found.lines()[0].trim(), user_agent: WEB_UA, mime: "audio/yt-dlp", bitrate: 0, duration_ms: 0, expires_at_s: 21540, from_fallback: true })
 }
 
-priv fn resolve_as_guest(mut guest: str, video_id: str) -> core.StreamInfo needs { http.Client } fails { Error } {
+priv fn resolve_as_guest(mut guest: str, video_id: str) -> core.StreamInfo needs { http.Client, SixLine } fails { Error } {
     if guest.is_empty() { guest = fetch_guest()? }
     if guest.is_empty() { fail Error.Http { detail: "no guest session" } }
-    let info = resolve_innertube(guest, video_id)?
+    let info = resolve_either_way(guest, video_id)?
     if !serves_whole(info) { fail Error.Http { detail: "stream refused" } }
     info
 }
 
-fn resolve_native(mut guest: str, video_id: str) -> core.StreamInfo needs { http.Client } fails { Error } {
+fn resolve_native(mut guest: str, video_id: str) -> core.StreamInfo needs { http.Client, SixLine } fails { Error } {
     let last = Error.Unplayable { detail: "not asked" }
     for _ in 0u64..GUESTS_MOST {
         match try resolve_as_guest(mut guest, video_id) {
@@ -362,7 +388,7 @@ fn resolve_native(mut guest: str, video_id: str) -> core.StreamInfo needs { http
     fail last
 }
 
-pub fn resolve_stream(mut guest: str, video_id: str) -> core.StreamInfo needs { http.Client, std.sys.Process } fails { Error } {
+pub fn resolve_stream(mut guest: str, video_id: str) -> core.StreamInfo needs { http.Client, SixLine, std.sys.Process } fails { Error } {
     match try resolve_native(mut guest, video_id) {
         .Ok(info) => info.clone()
         .Err(.Cancelled) => fail Error.Cancelled
