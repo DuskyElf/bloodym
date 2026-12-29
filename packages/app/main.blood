@@ -89,7 +89,7 @@ priv fn write_report(rep: ReplayReport) -> u8 needs { std.sys.Stdio } {
     0
 }
 
-priv fn write_line(text: str) -> u8 needs { std.sys.Stdio } {
+fn write_line(text: str) -> u8 needs { std.sys.Stdio } {
     let out = "$text\n"
     let bytes: [u8] = out
     let _ = std.sys.Stdio.write_out(bytes) ?? {}
@@ -116,6 +116,7 @@ priv fn dispatch_flag(args: Vec<str>) -> u8 needs {
         let dir = if args.len() > 1 { args[1].clone() } else { "fixtures" }
         return run_tui_session(seed_demo_state(dir), false, false, "")
     }
+    if args[0] == "--live-check" { return run_live_check(if args.len() > 1 { args[1].clone() } else { "" }) }
     if args[0] == "--search" && args.len() > 1 { return run_cli_search(args[1]) }
     1
 }

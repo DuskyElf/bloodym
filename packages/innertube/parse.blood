@@ -364,6 +364,11 @@ fn parse_playability(raw: [u8]) -> str {
     read_str(ps, "status")
 }
 
+fn asks_for_human(raw: [u8]) -> bool {
+    let .Some(ps) = opt_obj(std.json.Cursor.new(raw), "playabilityStatus") else { return false }
+    read_str(ps, "reason").contains("not a bot")
+}
+
 pub fn parse_player(raw: [u8], ua: str) -> Option<core.StreamInfo> {
     let .Some((af, exp)) = player_formats(raw) else { return .None }
     pick_best_audio(af, ua, exp)

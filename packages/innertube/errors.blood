@@ -6,6 +6,7 @@ pub enum Error {
     Unplayable { detail: str },
     Offline { detail: str },
     Account { detail: str },
+    Refused,
     TimedOut,
     Cancelled,
 }
@@ -14,6 +15,7 @@ pub fn Error.message(e: Error) -> str {
     match e {
         .Unplayable { .. } => "This song is not available"
         .Account { .. } => "YouTube wants a sign in for this song"
+        .Refused => "YouTube is checking this network for bots. Try again later"
         .Cancelled => ""
         _ => "${e.trouble()}. Press play to retry"
     }

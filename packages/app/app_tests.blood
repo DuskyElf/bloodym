@@ -73,3 +73,13 @@ test "songs to play and songs ahead go to their own lanes, and the rest to the l
         }
     }
 }
+
+test "the live check tells a refusal of this network from a change at YouTube" {
+    assert judge(.Account { detail: "LOGIN_REQUIRED" }) == .Blocked
+    assert judge(.Refused) == .Blocked
+    assert judge(.Offline { detail: "" }) == .Blocked
+    assert judge(.Unplayable { detail: "" }) == .Broken
+    assert worst([.Good, .Blocked]) == .Blocked
+    assert worst([.Blocked, .Broken, .Good]) == .Broken
+    assert worst([.Good, .Good]).code() == 0
+}

@@ -14,6 +14,7 @@ pub enum Errand {
     SignIn,
     SignOut,
     Session { cookie: str },
+    Update(Chore),
 }
 
 pub fn Errand.for_door(e: Errand) -> bool { e is .Restore | .SignIn | .SignOut }
@@ -246,7 +247,7 @@ pub fn library_worker(dir: str, errands: std.sync.Channel<Errand>, lyric_ids: st
     }
 }
 
-priv fn ask_helper(helper: str, verb: str) -> Option<str> needs { std.sys.Process } {
+fn ask_helper(helper: str, verb: str) -> Option<str> needs { std.sys.Process } {
     let cmd = std.sys.command(helper)
     cmd.args = [verb.clone()]
     let .Some(out) = (try std.sys.Process.run(cmd)).ok() else { return .None }

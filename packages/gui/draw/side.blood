@@ -70,6 +70,7 @@ fn draw_side(mut v: ui.View<Msg>, look: Covers, s: State) {
         v.list("lists", ui.Box { h: .Fill }, at) { v =>
             for i in first..end { draw_side_row(mut v, look, s, i, things[i], open) }
         }
+        draw_update(mut v, look, s, open)
         draw_account(mut v, look, s, open)
         rolls(mut v) { dy => .SideScroll(dy) }
     }
@@ -106,13 +107,20 @@ priv fn draw_side_words(mut v: ui.View<Msg>, look: Covers, x: Thing, here: bool,
 
 fn side_id() -> ui.Id { ui.key("window").child("all").child("up").child("side") }
 
+priv fn find_foot_tip(mut v: ui.View<Msg>, s: State) -> Option<(str, f32)> {
+    let y = s.main_h() - s.account_h()
+    if v.hover_within(side_id().child("account").child("me")) { return .Some((account_tip(s), y + s.account_h() * 0.5)) }
+    if v.hover_within(update_id().child("me")) { return .Some((update_tip(s), y - UPDATE_H * 0.5)) }
+    .None
+}
+
 priv fn find_tip(mut v: ui.View<Msg>, s: State) -> Option<(str, f32)> {
     let top = strip_h() + BRAND_H
     let list = ways(s)
     for i in 0..list.len() {
         if v.hover_within(side_id().child("nav").child(list[i].key)) { return .Some((list[i].label.clone(), top + i.to_f32() * 42.0 + 20.0)) }
     }
-    if v.hover_within(side_id().child("account").child("me")) { return .Some((account_tip(s), s.main_h() - s.account_h() * 0.5)) }
+    if find_foot_tip(mut v, s) is .Some(tip) { return .Some(tip) }
     let things = s.library_things()
     let first = (s.side_off / SIDE_ROW).to_u64()
     for i in first..std.num.min(first + 24, things.len()) {

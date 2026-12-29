@@ -35,6 +35,8 @@ clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -mmacosx-version-min=15
   -framework Cocoa -framework WebKit -framework Security macos/signin.m -o "$BIN/bloodym-signin"
 clang -fobjc-arc -O2 -Wall -Wextra -mmacosx-version-min=15.0 \
   -framework Foundation -framework JavaScriptCore macos/unlock.m -o "$BIN/bloodym-unlock"
+clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -mmacosx-version-min=15.0 \
+  -framework Foundation -framework Security macos/update.m -o "$BIN/bloodym-update"
 
 cp -R assets/fonts "$RES/fonts"
 cp -R assets/solver "$RES/solver"
@@ -59,6 +61,7 @@ SIGN=(codesign --force --sign "$IDENTITY")
 "${SIGN[@]}" "$APP"/Contents/Frameworks/*.dylib
 "${SIGN[@]}" --identifier io.github.gusquadri.bloodym.signin "$BIN/bloodym-signin"
 "${SIGN[@]}" --identifier io.github.gusquadri.bloodym.unlock --entitlements macos/jit.entitlements "$BIN/bloodym-unlock"
+"${SIGN[@]}" --identifier io.github.gusquadri.bloodym.update "$BIN/bloodym-update"
 "${SIGN[@]}" --entitlements macos/jit.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
 

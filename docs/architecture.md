@@ -12,6 +12,16 @@ Bloodym is five Blood packages. Both interfaces share the same core, so they beh
 
 The bottom of the sidebar is the account section. As a guest it says **Guest** and has a **Sign in** button that opens Google's own page in a separate window and keeps the YouTube session in the Keychain. Signing in shows your own YouTube Music home, playlists and likes, and the section then shows your photo, name, handle, number of liked songs and plan, with a button that asks before it signs you out. The app also asks YouTube which formats the account gets for one known song: only Premium is offered the 256 kbps ones (`itag` 141 AAC and 774 Opus). It then shows **Premium** as the plan and requests streams as your account; every other account, and any Premium stream that does not open, uses the guest stream. Premium addresses are locked by YouTube's player script, so `bloodym-unlock` runs that script in macOS's JavaScriptCore with the solver in `assets/solver` (from [yt-dlp/ejs](https://github.com/yt-dlp/ejs), Unlicense/MIT/ISC) and keeps the prepared script in `~/Library/Caches/bloodym/player`. While signed in, Liked Songs is your YouTube Music list and a heart likes or unlikes the song on your account. Hearts given while signed out stay in `library.json` and come back when you sign out.
 
+## Updates on macOS
+
+`bloodym-update` is a small helper beside the app. `check` reads the latest published GitHub release, `fetch` downloads `Bloodym.dmg` to `~/Library/Caches/bloodym/update`, and `install` swaps the app and opens it again. A download is used only if its SHA-256 matches the one GitHub lists, its signature is intact and comes from the same signer as the running app, and its version is newer. If the app sits in a folder it cannot change, the button opens the release page instead. The sidebar shows each step (`packages/gui/updates.blood`, `packages/gui/draw/update.blood`). A copy without the helper, such as one run from source, shows no update button.
+
+## When YouTube changes something
+
+`.github/workflows/daily.yml` runs `scripts/live-check` once a day: it loads the home page, searches, plays about three seconds of a song as a guest, and unlocks a sample Premium address with YouTube's current player script. It ends with `0` when all is well, `1` when something broke, and `3` when YouTube refused the machine or could not be reached, which says nothing about the code. The request details live in `packages/innertube/client.blood` and the readers in `packages/innertube/parse.blood`.
+
+YouTube sometimes asks a whole network to prove that it is not a bot. The app then says so and does not repeat the request on its own.
+
 ## Fonts
 
 Fonts are read from `assets/fonts` next to the working directory or the binary's parent. `BLOODYM_FONTS` overrides that.

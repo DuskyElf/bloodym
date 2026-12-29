@@ -361,6 +361,8 @@ priv fn on_account(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Account => press_account(mut s, mut cmds)
         .AccountKept => s.leaving = false
+        .Update => press_update(mut s, mut cmds)
+        .UpdateKept => s.restarting = false
         other => on_place(mut s, move other)
     }
 }

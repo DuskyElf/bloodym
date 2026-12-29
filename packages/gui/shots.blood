@@ -118,6 +118,20 @@ priv fn door_scene(mut s: State, name: str, dir: str) needs { std.sys.Fs } {
     }
 }
 
+priv fn update_scene(mut s: State, name: str) {
+    s.core.account = .Out
+    s.fresh = "1.1.0"
+    s.restarting = name == "update-restart"
+    s.core.side_compact = name == "update-compact"
+    s.update = match name {
+        "update-current" => .Current
+        "update-fetching" => .Fetching(45)
+        "update-ready" | "update-restart" => .Ready
+        "update-failed" => .FetchFailed
+        _ => .Offered
+    }
+}
+
 priv fn drawer_scene(mut s: State, name: str, dir: str) needs { std.sys.Fs } {
     match name {
         "stage" => stage_scene(mut s, dir)
@@ -130,7 +144,7 @@ priv fn drawer_scene(mut s: State, name: str, dir: str) needs { std.sys.Fs } {
         "likes" => likes_scene(mut s, dir)
         "account" => account_scene(mut s, dir)
         "compact" => s.core.side_compact = true
-        _ => door_scene(mut s, name, dir)
+        _ => if name.starts_with("update") { update_scene(mut s, name) } else { door_scene(mut s, name, dir) }
     }
 }
 

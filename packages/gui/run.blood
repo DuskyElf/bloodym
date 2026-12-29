@@ -8,6 +8,8 @@ struct Lines {
     errands: std.sync.Channel<Errand>
     fast: std.sync.Channel<Errand>
     doors: std.sync.Channel<Errand>
+    chores: std.sync.Channel<Errand>
+    updates: std.sync.Channel<UpdateNews>
     streams: innertube.StreamLanes
     likes: std.sync.Channel<Errand>
     words: std.sync.Channel<Errand>
@@ -28,6 +30,8 @@ fn Lines.open() -> Lines needs { std.os.Libc, std.sys.ProcSys } {
         errands: std.sync.Channel.unbounded()
         fast: std.sync.Channel.unbounded()
         doors: std.sync.Channel.unbounded()
+        chores: std.sync.Channel.unbounded()
+        updates: std.sync.Channel.unbounded()
         streams: innertube.StreamLanes.new()
         likes: std.sync.Channel.unbounded()
         words: std.sync.Channel.unbounded()
@@ -44,11 +48,13 @@ fn Lines.open() -> Lines needs { std.os.Libc, std.sys.ProcSys } {
 }
 
 fn Lines.release(move l: Lines) {
-    let Lines { inbox, errands, fast, doors, streams, likes, words, orders, wants, stock, painted, art_wants, art, lyric_ids, cover_gate, .. } = move l
+    let Lines { inbox, errands, fast, doors, chores, updates, streams, likes, words, orders, wants, stock, painted, art_wants, art, lyric_ids, cover_gate, .. } = move l
     std.sync.Channel.release(move inbox)
     std.sync.Channel.release(move errands)
     std.sync.Channel.release(move fast)
     std.sync.Channel.release(move doors)
+    std.sync.Channel.release(move chores)
+    std.sync.Channel.release(move updates)
     innertube.StreamLanes.release(move streams)
     std.sync.Channel.release(move likes)
     std.sync.Channel.release(move orders)
@@ -66,6 +72,7 @@ priv fn Lines.hang_up(l: Lines) {
     std.sync.Channel.close(l.errands)
     std.sync.Channel.close(l.fast)
     std.sync.Channel.close(l.doors)
+    std.sync.Channel.close(l.chores)
     l.streams.close()
     std.sync.Channel.close(l.likes)
     std.sync.Channel.close(l.orders)
@@ -76,6 +83,7 @@ priv fn Lines.hang_up(l: Lines) {
 }
 
 priv fn Lines.route(l: Lines, move errand: Errand) {
+    if errand is .Update(_) { let _ = l.chores.try_send(move errand); return }
     if errand.for_door() { let _ = l.doors.try_send(move errand); return }
     if errand.for_likes() { let _ = l.likes.try_send(move errand); return }
     if errand.for_words() { let _ = l.words.try_send(move errand); return }
@@ -102,6 +110,12 @@ priv fn Lines.pass(l: Lines, mut s: State) {
     for order in move orders { let _ = l.orders.try_send(.Order(move order)) }
 }
 
+priv fn Lines.heed_updates(l: Lines, mut s: State) {
+    let news: Vec<UpdateNews> = []
+    let _ = l.updates.drain(mut news)
+    for x in news { s.heed_update(x) }
+}
+
 priv fn Lines.pump(l: Lines, mut s: State, mut cmds: ui.Cmds<Msg>) needs { NowCenter, std.os.Libc } {
     l.wake.hush()
     let was = s.core.toast.clone()
@@ -111,6 +125,7 @@ priv fn Lines.pump(l: Lines, mut s: State, mut cmds: ui.Cmds<Msg>) needs { NowCe
         for want in covers_ahead(msg, s.scale) { let _ = l.stock.try_send(want.clone()) }
         hear(mut s, move msg)
     }
+    l.heed_updates(mut s)
     for order in take_remotes() { s.heed(order) }
     l.frame_art(mut s)
     settle_toast(mut s, was, mut cmds)
@@ -172,6 +187,7 @@ pub struct Launch {
     pub save: str = ""
     pub helper: str = ""
     pub unlocker: str = ""
+    pub updater: str = ""
     pub player: str = ""
     pub silent: bool = false
 }
@@ -249,6 +265,7 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
         let ahead = fork { stream_worker(launch.lock(true), l.streams.ahead, false, l.inbox, l.wake) }
         let likes = fork { likes_worker(l.likes, l.inbox, l.wake) }
         let door = fork { account_worker(launch.helper, l) }
+        let upkeep = fork { update_worker(launch.updater, l) }
         let words = fork { words_worker(l.words, l.lyric_ids, l.inbox, l.wake) }
         let sound = fork { audio_worker(launch.silent, l.orders, l.inbox, l.wake) }
         status = window_loop(mut s, l, launch.fonts)
@@ -262,6 +279,7 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
         let _ = ahead.join()
         let _ = likes.join()
         let _ = door.join()
+        let _ = upkeep.join()
         let _ = words.join()
     }
     status

@@ -284,6 +284,7 @@ pub fn resolve_innertube(guest: str, video_id: str) -> core.StreamInfo needs { h
     let body = std.json.encode(PlayerBody { context, videoId: video_id.clone() })
     let raw = post_json(PostSpec { url: "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", body, ua: PLAYER_UA })?
     if parse_player(raw.view_of(), PLAYER_UA) is .Some(info) { return info }
+    if asks_for_human(raw.view_of()) { fail Error.Refused }
     let status = parse_playability(raw.view_of())
     if status == "LOGIN_REQUIRED" { fail Error.Account { detail: status } }
     fail Error.Unplayable { detail: "no direct audio format, status $status" }
@@ -356,6 +357,7 @@ fn resolve_native(mut guest: str, video_id: str) -> core.StreamInfo needs { http
         }
         if last is .TimedOut | .Cancelled { break }
         if !(last is .Offline { .. }) { guest = "" }
+        if last == .Refused { break }
     }
     fail last
 }

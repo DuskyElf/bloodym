@@ -289,6 +289,16 @@ test "a guest that is turned away is replaced a few times before giving up" {
     }
 }
 
+test "a network that YouTube checks for bots is not asked again and again" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, "{\"playabilityStatus\":{\"status\":\"UNPLAYABLE\",\"reason\":\"Sign in to confirm you’re not a bot\"}}")
+        let guest = "old"
+        assert (try resolve_native(mut guest, "v1")) is .Err(.Refused)
+        assert guest.is_empty() && http.ClientStubCtrl.requests().len() == 1
+        assert Error.Refused.message().contains("this network")
+    }
+}
+
 priv fn player_answer(status: str) -> str { "{\"playabilityStatus\":{\"status\":\"$status\"}}" }
 
 priv fn fault() -> Error needs { http.Client } { (try resolve_innertube("g", "v1")).err() ?? Error.Cancelled }

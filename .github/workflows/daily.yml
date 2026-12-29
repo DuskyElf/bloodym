@@ -1,0 +1,42 @@
+name: Daily playback check
+
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: 0.0.25
+
+jobs:
+  youtube:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/ffmpeg
+          key: ffmpeg-${{ runner.arch }}-${{ hashFiles('scripts/ffmpeg-macos') }}
+      - name: Install Blood
+        run: |
+          curl -fsSL "https://github.com/anomalyco/blood/raw/v$BLOOD_VERSION/tools/install/install.sh" | sh -s -- --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - name: Build FFmpeg and put it where Homebrew would
+        run: |
+          scripts/ffmpeg-macos
+          ln -sfn "$PWD"/out/ffmpeg/include/* /opt/homebrew/include/
+          ln -sfn "$PWD"/out/ffmpeg/lib/lib* /opt/homebrew/lib/
+      - name: Search, play a song and unlock Premium
+        run: |
+          code=0
+          scripts/live-check || code=$?
+          if [ "$code" = 3 ]; then
+            echo "::warning::YouTube refused this GitHub machine, so playback was not checked today."
+            exit 0
+          fi
+          exit "$code"

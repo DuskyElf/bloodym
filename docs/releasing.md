@@ -13,6 +13,8 @@ Only people who can write to the repository see the draft. Download the image, t
 gh release edit v0.2.0 --draft=false
 ```
 
+Publishing is what offers the update to everyone who has the Mac app. The release must be the latest one, not a pre-release, and must contain a file named `Bloodym.dmg`. Keep the same Developer ID team and bundle identifier, because installed apps refuse an update from another signer.
+
 ## One-time setup
 
 In the GitHub repository, open **Settings → Environments** and create an environment named `release`. Add yourself as a required reviewer and allow only `v*` tags to deploy, so that nobody else can start a signed build. Then add these environment secrets:

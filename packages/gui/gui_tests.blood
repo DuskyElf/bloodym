@@ -360,8 +360,65 @@ test "the library list ends where the account section starts" {
     let bare = s.side_view()
     s.core.account = .Out
     assert(bare - s.side_view() == ACCOUNT_H)
+    s.update = .Current
+    assert(bare - s.side_view() == ACCOUNT_H + UPDATE_H)
     s.core.side_compact = true
-    assert(bare - s.side_view() == ACCOUNT_SMALL)
+    assert(bare - s.side_view() == ACCOUNT_SMALL + UPDATE_H)
+}
+
+priv fn update_pill() -> ui.Id { update_id().child("pill") }
+
+priv fn Bench.hears(mut b: Bench, state: Upkeep, version: str) {
+    b.state.heed_update(UpdateNews { state, version: version.clone() })
+    b.state.errands = []
+    b.redraw()
+}
+
+test "an update is offered, downloaded, and installed only after a second yes" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.hears(.Offered, "1.1.0")
+        assert(!b.shows(update_id()))
+        b.state.update = .Idle
+        b.hears(.Offered, "1.1.0")
+        assert(update_label(b.state) == "Update 1.1.0 available")
+        b.press(update_pill())
+        assert(b.state.errands == [Errand.Update(.Fetch)])
+        b.hears(.Fetching(40), "")
+        b.hears(.Current, "")
+        b.press(update_pill())
+        assert(b.state.update == .Fetching(40) && b.state.errands.is_empty())
+        b.hears(.Ready, "1.1.0")
+        b.press(update_pill())
+        assert(b.state.restarting && b.state.errands.is_empty())
+        b.press(update_id().child("later"))
+        assert(!b.state.restarting && b.state.update == .Ready)
+        b.press(update_pill())
+        b.press(update_id().child("restart"))
+        assert(b.state.errands == [Errand.Update(.Install)] && !b.state.core.quit)
+        b.hears(.Done, "")
+        assert(b.state.core.quit)
+    }
+}
+
+test "only a check that was asked for says that it failed" {
+    let s = State { update: .Current }
+    s.heed_update(UpdateNews { state: .Idle })
+    assert(s.update == .Current && s.core.toast.is_empty())
+    on(mut s, .Update, mut ui.Cmds.new<Msg>())
+    assert(s.update == .Checking && s.errands == [Errand.Update(.Check)])
+    s.heed_update(UpdateNews { state: .Idle })
+    assert(s.update == .Idle && s.core.toast == "Could not check for updates")
+}
+
+test "what the update helper says is understood, also when it is cut short" {
+    assert(read_check("none\n") == UpdateNews { state: .Current })
+    assert(read_check("manual 1.2.0") == UpdateNews { state: .Manual, version: "1.2.0" })
+    assert(read_check("") == UpdateNews { state: .Idle })
+    assert(read_fetch("").is_none() && read_fetch("4").is_none())
+    assert(read_fetch("4\n5") == .Some(UpdateNews { state: .Fetching(4) }))
+    assert(read_fetch("99\n100\nready 1.2.0\n") == .Some(UpdateNews { state: .Ready, version: "1.2.0" }))
 }
 
 test "a folded sidebar still signs in and says who is there" {

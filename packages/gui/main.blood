@@ -39,6 +39,8 @@ priv fn run_live() -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.ProcSys, s
     let s = State { core: core.State.load_dir(dir) }
     s.core.drawer = .Hidden
     let helper = helper_path("bloodym-signin")
+    let updater = helper_path("bloodym-update")
+    if !updater.is_empty() { s.update = .Idle }
     let cache = cache_dir()
     if helper.is_empty() { reload(mut s) } else { greet(mut s) }
     let restored = s.core.now_id()
@@ -48,6 +50,7 @@ priv fn run_live() -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.ProcSys, s
         save: dir,
         helper,
         unlocker: helper_path("bloodym-unlock"),
+        updater,
         cache: if cache.is_empty() { "" } else { "$cache/covers" },
         player: if cache.is_empty() { "" } else { "$cache/player" },
     })

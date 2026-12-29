@@ -16,6 +16,7 @@ pub const NAV_H: f32 = 90.0
 pub const SHELF_H: f32 = 44.0
 pub const ACCOUNT_H: f32 = 124.0
 pub const ACCOUNT_SMALL: f32 = 64.0
+pub const UPDATE_H: f32 = 42.0
 pub const QUEUE_ROW: f32 = 60.0
 pub const QUEUE_TOP: f32 = 190.0
 pub const MARGIN: f32 = 32.0
@@ -87,7 +88,9 @@ pub fn State.account_h(s: State) -> f32 {
     ACCOUNT_SMALL + (ACCOUNT_H - ACCOUNT_SMALL) * s.side_open()
 }
 
-pub fn State.side_view(s: State) -> f32 { std.f32.max(s.main_h() - s.side_top() - s.account_h(), 0.0) }
+pub fn State.update_h(s: State) -> f32 { if s.update == .Off { 0.0 } else { UPDATE_H } }
+
+pub fn State.side_view(s: State) -> f32 { std.f32.max(s.main_h() - s.side_top() - s.update_h() - s.account_h(), 0.0) }
 
 pub fn State.staged(s: State) -> bool { s.core.drawer == .Now }
 

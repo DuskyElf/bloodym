@@ -53,6 +53,8 @@ It plays straight to AudioToolbox on the Mac and PulseAudio or PipeWire on Linux
 
 **Mac** (Apple Silicon, macOS 15 or later): download `Bloodym.dmg` from the [latest release](https://github.com/gusquadri/bloodym/releases/latest), open it and drag Bloodym to Applications.
 
+The Mac app updates itself. It asks GitHub for a newer version when it opens and every hour after that, and a button above your account downloads it and restarts the app when you say so. It installs only versions signed by the same developer. The request says nothing about you or your music.
+
 **Linux**: build it from source, as described below.
 
 ## Build from source
@@ -129,7 +131,7 @@ scripts/quality
 blood test
 ```
 
-`scripts/test-macos` tests the Mac helpers and `scripts/perf` measures speed. `./out/bloodym-gui --shot out/shots` saves pictures of the main screens.
+`scripts/test-macos` tests the Mac helpers, `scripts/perf` measures speed, and `scripts/live-check` searches YouTube Music and plays a few seconds of a real song without sound. `./out/bloodym-gui --shot out/shots` saves pictures of the main screens.
 
 - [Architecture](docs/architecture.md): how the packages fit together
 - [Releasing](docs/releasing.md): how a signed Mac release is made

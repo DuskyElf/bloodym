@@ -40,6 +40,8 @@ pub enum Msg {
     ToastGone(u64),
     Account,
     AccountKept,
+    Update,
+    UpdateKept,
     Reload,
     Turn { key: str, to: f32 },
     Slip { key: str, by: f32, most: f32 },
@@ -73,6 +75,9 @@ pub struct State {
     pub stirs: u64 = 0
     pub toast_rev: u64 = 0
     pub leaving: bool = false
+    pub update: Upkeep = .Off
+    pub fresh: str = ""
+    pub restarting: bool = false
     pub door: Door = .Idle
     pub now_ns: u64 = 0
     pub flow: Flow = Flow {}
