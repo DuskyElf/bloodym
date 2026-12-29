@@ -5,10 +5,14 @@ cd "$(dirname "$0")/.."
 
 dir="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'chmod -R u+w "$dir"; rm -rf "$dir"' EXIT
+owner="$HOME"
 export HOME="$dir/home"
 mkdir -p "$HOME" "$dir/site"
 flags=(-O2 -Wall -Wextra -Werror -Wno-unused-parameter -mmacosx-version-min=15.0)
-clang "${flags[@]}" -g -fobjc-arc -fsanitize=address,undefined "-DBLOODYM_FEED=\"file://$dir/site/latest.json\"" \
+identity="${CODESIGN_IDENTITY:--}"
+sign=(env "HOME=$owner" codesign --force --sign "$identity")
+if [ "$identity" = - ]; then checks=(-fsanitize=address,undefined); else checks=(); sign+=(--options runtime); fi
+clang "${flags[@]}" -g -fobjc-arc ${checks[@]+"${checks[@]}"} "-DBLOODYM_FEED=\"file://$dir/site/latest.json\"" \
   -framework Foundation -framework Security macos/update.m -o "$dir/bloodym-update"
 
 fail() { echo "test-update: $1" >&2; exit 1; }
@@ -24,8 +28,12 @@ make_app() {
   plutil -replace LSBackgroundOnly -bool YES "$app/Contents/Info.plist"
   plutil -replace CFBundleIdentifier -string "$name" "$app/Contents/Info.plist"
   plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
-  codesign --force --sign - "$app/Contents/MacOS/bloodym-update" 2>/dev/null
-  codesign --force --sign - "-r=designated => identifier \"$name\"" "$app" 2>/dev/null
+  "${sign[@]}" "$app/Contents/MacOS/bloodym-update" 2>/dev/null
+  if [ "$identity" = - ]; then
+    "${sign[@]}" "-r=designated => identifier \"$name\"" "$app" 2>/dev/null
+  else
+    "${sign[@]}" "$app" 2>/dev/null
+  fi
 }
 
 announce() {

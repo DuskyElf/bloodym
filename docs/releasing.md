@@ -7,6 +7,8 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
+Before tagging, run `scripts/live-check` on your own connection: it plays a real song. `CODESIGN_IDENTITY="Developer ID Application" scripts/test-update` tries an update with your real signature.
+
 Only people who can write to the repository see the draft. Download the image, try it, edit the notes, then publish:
 
 ```sh

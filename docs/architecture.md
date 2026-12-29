@@ -18,7 +18,7 @@ The bottom of the sidebar is the account section. As a guest it says **Guest** a
 
 ## When YouTube changes something
 
-`.github/workflows/daily.yml` runs `scripts/live-check` once a day: it loads the home page, searches, plays about three seconds of a song as a guest, and unlocks a sample Premium address with YouTube's current player script. It ends with `0` when all is well, `1` when something broke, and `3` when YouTube refused the machine or could not be reached, which says nothing about the code. The request details live in `packages/innertube/client.blood` and the readers in `packages/innertube/parse.blood`.
+`.github/workflows/daily.yml` runs `scripts/live-check` once a day: it loads the home page, searches, plays about three seconds of a song as a guest, and unlocks a sample Premium address with YouTube's current player script. It ends with `0` when all is well, `1` when something broke, and `3` when YouTube refused the machine or could not be reached, which leaves playback unchecked that day and shows as a warning on the run. YouTube often refuses GitHub's machines, so run `scripts/live-check` from a home connection too, above all before a release. The request details live in `packages/innertube/client.blood` and the readers in `packages/innertube/parse.blood`.
 
 YouTube sometimes asks a whole network to prove that it is not a bot. The app then says so and does not repeat the request on its own.
 
