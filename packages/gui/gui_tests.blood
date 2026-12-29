@@ -199,7 +199,7 @@ test "a card that is asked to play waits for its songs" {
         assert(s.awaited("c"))
         assert(s.pending == card.id)
         assert(s.errands.contains(.Mix { id: card.id.clone() }))
-        hear(mut s, .MixLoaded { id: card.id.clone(), tracks: mix_from_fixture("fixtures") })
+        hear(mut s, .MixLoaded { id: card.id.clone(), tracks: lanes.mix_from_fixture("fixtures") })
         assert(s.from == card.id)
         assert(s.core.queue.items.len() == 14)
         assert(s.pending.is_empty())
@@ -215,8 +215,6 @@ test "a playlist asked to play still plays when a search is asked before it load
         on(mut s, .Ask(text.clone()), mut cmds)
         on(mut s, .AskNow, mut cmds)
     }
-    let jobs = pick_fast(mut MixDesk {}, std.mem.replace(mut s.errands, []))
-    assert jobs == [Errand.Mix { id: "OLD" }, Errand.Mix { id: "PL1" }, Errand.Core(.Search { query: "moon" })]
     hear(mut s, .MixLoaded { id: "OLD", tracks: [core.Track { id: "old" }] })
     assert s.pending == "PL1" && s.from.is_empty()
     hear(mut s, .MixLoaded { id: "PL1", tracks: [core.Track { id: "song" }] })
@@ -483,9 +481,9 @@ test "songs to play and songs ahead go to their own lanes, and the rest to the l
             l.hand_out(.Core(.Prefetch { video_id: "p2" }))
             l.hand_out(.Core(.FetchNext { video_id: "p1" }))
             let desk = innertube.Desk {}
-            assert((l.streams.now.next(mut desk) ?? [])[0] is .StreamResolved { track_idx: 1, .. })
-            assert((l.streams.ahead.next(mut desk) ?? [])[0] is .StreamResolved { video_id: "p2", .. })
-            assert(l.errands.len() == 1)
+            assert((l.lanes.streams.now.next(mut desk) ?? [])[0] is .StreamResolved { track_idx: 1, .. })
+            assert((l.lanes.streams.ahead.next(mut desk) ?? [])[0] is .StreamResolved { video_id: "p2", .. })
+            assert(l.lanes.library.len() == 1)
         }
     }
 }
@@ -547,7 +545,7 @@ test "a slow card does not take over from a song that was started after it" {
         on(mut s, .Press { spot: "c", play: .Card(card.clone()) }, mut cmds)
         let play = Play.From { key: "playlist:0", tracks: s.core.lib.playlists[0].tracks.clone(), at: 1 }
         on(mut s, .Press { spot: "r", play }, mut cmds)
-        hear(mut s, .MixLoaded { id: card.id.clone(), tracks: mix_from_fixture("fixtures") })
+        hear(mut s, .MixLoaded { id: card.id.clone(), tracks: lanes.mix_from_fixture("fixtures") })
         assert(s.from == "playlist:0")
         assert(s.core.queue.cursor == 1)
     }
@@ -719,7 +717,7 @@ test "a cover is downloaded once, kept on disk, and the oldest are let go" {
         let cache = "out/test-covers-${std.sys.Clock.now()}"
         tidy_covers(cache, 8)
         defer { let _ = std.sys.Fs.remove_tree(cache) ?? {} }
-        let ahead = covers_ahead(.HomeMore { mood: "", shelves: home_from_fixture("fixtures").shelves.clone() }, 1.0)
+        let ahead = covers_ahead(.HomeMore { mood: "", shelves: lanes.home_from_fixture("fixtures").shelves.clone() }, 1.0)
         assert(ahead.len() > 4 && ahead[0].grade == .Small && ahead[ahead.len() - 1].grade == .Big)
         let shown = [w.clone() for w in ahead if fixture_picture("fixtures", w) is .Some(_)]
         assert(!shown.is_empty())
@@ -810,7 +808,7 @@ test "the play button of a card shows exactly while the pointer is on it, also a
 }
 
 test "the player keeps being watched until a resumed song really plays" {
-    let h = Heard { state: .Playing }
+    let h = lanes.Heard { state: .Playing }
     h.follow(.SetPaused(true))
     assert(h.busy())
     h.state = .Paused
@@ -848,7 +846,7 @@ test "a long playlist arrives page by page and its queue grows with it" {
     provide { std.sys.Host } {
         let first = std.sys.Fs.read_text("fixtures/likes.json")?
         let more = std.sys.Fs.read_text("fixtures/likes_more.json")?
-        let desk = MixDesk {}
+        let desk = lanes.MixDesk {}
         let s = demo_state("fixtures")
         s.pending = "PL1"
         s.core.lib.mix = core.Mix { card: core.Card { id: "PL1" }, loading: true }
@@ -935,7 +933,7 @@ test "the home desk brings every page in turn and ends with the last" {
     provide { std.sys.Host } {
         let first = std.sys.Fs.read_text("fixtures/home_own.json")?
         let more = std.sys.Fs.read_text("fixtures/home_more.json")?
-        let desk = HomeDesk {}
+        let desk = lanes.HomeDesk {}
         let s = State {}
         provide { http.Client.Stub(.empty()) } {
             http.ClientStubCtrl.on_post("/youtubei/v1/browse", 200, first)
@@ -967,7 +965,7 @@ test "a signed in library lists only its own playlists" {
 }
 
 test "a hidden window hears about the time rarely but about a change at once" {
-    let h = Heard { state: .Playing, second: 10 }
+    let h = lanes.Heard { state: .Playing, second: 10 }
     assert(h.tells(.Playing, 11, true) && !h.tells(.Playing, 10, true))
     assert(!h.tells(.Playing, 29, false) && h.tells(.Playing, 30, false))
     assert(h.tells(.Ended, 11, false) && h.tells(.Playing, 3, false))

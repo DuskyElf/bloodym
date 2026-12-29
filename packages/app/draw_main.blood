@@ -19,11 +19,19 @@ priv fn draw_search_input(mut v: tui.View<core.Msg>, s: core.State) {
     }
 }
 
-priv fn draw_main_header(mut v: tui.View<core.Msg>, s: core.State, count: u64) {
+priv fn is_waiting(s: core.State) -> bool {
+    s.searching || s.home_loading || (s.page == .Mix && s.lib.mix.loading)
+}
+
+priv fn header_note(s: core.State) -> str {
+    if is_waiting(s) { return "Loading…" }
+    if s.page == .Home { "${s.row_count()} items" } else { "${s.row_count()} tracks" }
+}
+
+priv fn draw_main_header(mut v: tui.View<core.Msg>, s: core.State) {
     v.row(tui.Box { width: .Fill, height: .Fixed { cells: 2 }, padding: tui.Insets { left: 2, right: 2, top: 1 }, align: .Center }) { mut v =>
         v.text_untrusted(s.page_title(), tui.TextOptions { foreground: c_text(), bold: true, width: .Fill })
-        let note = if s.home_loading || s.searching { "Loading…" } else { "$count tracks" }
-        v.text(note, tui.TextOptions { foreground: c_faint() })
+        v.text(header_note(s), tui.TextOptions { foreground: c_faint() })
     }
     draw_search_input(mut v, s)
 }
@@ -38,7 +46,7 @@ priv fn draw_table_head(mut v: tui.View<core.Msg>) {
     }
 }
 
-priv fn row_window(total: u64, selected: u64, cap: u64) -> (u64, u64) {
+fn row_window(total: u64, selected: u64, cap: u64) -> (u64, u64) {
     if total <= cap { return (0, total) }
     let half = cap / 2
     let start = if selected > half { selected - half } else { 0 }
@@ -53,7 +61,7 @@ priv fn row_colors(is_sel: bool, is_play: bool) -> (tui.Color, tui.Color, tui.Co
     (bg, title_fg, num_fg)
 }
 
-priv fn draw_track_row(mut v: tui.View<core.Msg>, s: core.State, row_idx: u64, track_idx: u32) {
+fn draw_track_row(mut v: tui.View<core.Msg>, s: core.State, row_idx: u64, track_idx: u32) {
     let .Some(t) = s.lib.tracks.get_view(track_idx.to_u64()) else { return }
     let is_sel = row_idx == s.selected
     let is_play = s.play.track == .Some(track_idx)
@@ -69,26 +77,39 @@ priv fn draw_track_row(mut v: tui.View<core.Msg>, s: core.State, row_idx: u64, t
     }
 }
 
+fn draw_card_row(mut v: tui.View<core.Msg>, card: core.Card, is_sel: bool) {
+    let (bg, title_fg, mark_fg) = row_colors(is_sel, false)
+    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 1 }, gap: 1, background: bg, padding: tui.Insets { left: 2, right: 2 } }) { mut v =>
+        v.text("▸", tui.TextOptions { foreground: mark_fg, background: bg, width: .Fixed { cells: 3 } })
+        v.text_untrusted(card.title, tui.TextOptions { foreground: title_fg, background: bg, bold: is_sel, width: .FillWeight { weight: 4 } })
+        v.text_untrusted(card.by, tui.TextOptions { foreground: c_dim(), background: bg, width: .FillWeight { weight: 3 } })
+    }
+}
+
 priv fn draw_empty_hint(mut v: tui.View<core.Msg>, s: core.State) {
-    let msg = if s.searching || s.home_loading { "Fetching from YouTube Music…" } else { "No tracks here yet — press / to search" }
+    let msg = if is_waiting(s) { "Fetching from YouTube Music…" } else { "No tracks here yet — press / to search" }
     v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
         v.text(msg, tui.TextOptions { foreground: c_faint() })
     }
 }
 
-pub fn draw_main(mut v: tui.View<core.Msg>, s: core.State) {
+priv fn draw_tracks(mut v: tui.View<core.Msg>, s: core.State, cap: u64) {
     let tracks = s.visible_tracks()
-    let rows_avail = std.num.max(v.height().to_i64() - 10i64, 6i64).to_u64()
+    draw_table_head(mut v)
+    let (first, end) = row_window(tracks.len(), s.selected, cap)
+    for i in first..end { draw_track_row(mut v, s, i, tracks[i]) }
+}
+
+pub fn draw_main(mut v: tui.View<core.Msg>, s: core.State) {
+    let cap = std.num.max(v.height().to_i64() - 10i64, 6i64).to_u64()
     v.col(tui.Box { width: .Fill, height: .Fill, background: c_back() }) { mut v =>
-        draw_main_header(mut v, s, tracks.len())
-        if tracks.is_empty() {
+        draw_main_header(mut v, s)
+        if s.row_count() == 0 {
             draw_empty_hint(mut v, s)
-            return
-        }
-        draw_table_head(mut v)
-        let (first, end) = row_window(tracks.len(), s.selected, rows_avail)
-        for i in first..end {
-            draw_track_row(mut v, s, i, tracks[i])
+        } else if s.page == .Home {
+            draw_home(mut v, s, cap)
+        } else {
+            draw_tracks(mut v, s, cap)
         }
     }
 }

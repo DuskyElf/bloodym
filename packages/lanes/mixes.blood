@@ -1,4 +1,4 @@
-namespace gui
+namespace lanes
 
 priv const MIX_CACHE_CAP: u64 = 16
 
@@ -63,4 +63,10 @@ pub fn MixDesk.turn_page(mut d: MixDesk) -> Vec<core.Msg> needs { http.Client, s
     d.next = page.next.clone()
     d.append_cache(page)
     if page.tracks.is_empty() { [] } else { [.MixMore { id: d.id.clone(), tracks: page.tracks.clone() }] }
+}
+
+pub fn mix_from_fixture(dir: str) -> Vec<core.Track> needs { std.sys.Fs } {
+    if dir.is_empty() { return [] }
+    let .Some(raw) = (try std.sys.Fs.read("$dir/mix.json")).ok() else { return [] }
+    innertube.parse_next(raw.view_of()).tracks
 }

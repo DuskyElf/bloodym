@@ -46,8 +46,8 @@ priv fn LikesDesk.seat(mut d: LikesDesk, cookie: str) -> Vec<core.Msg> {
     []
 }
 
-pub fn LikesDesk.take(mut d: LikesDesk, errand: Errand) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
-    match errand {
+pub fn LikesDesk.take(mut d: LikesDesk, call: lanes.Call) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+    match call {
         .Session { cookie } => d.seat(cookie)
         .Core(.LoadLikes { fresh }) => d.load(fresh)
         .Core(.Rate { video_id, liked }) => d.rate(video_id, liked)
@@ -55,12 +55,12 @@ pub fn LikesDesk.take(mut d: LikesDesk, errand: Errand) -> Vec<core.Msg> needs {
     }
 }
 
-pub fn likes_worker(calls: std.sync.Channel<Errand>, inbox: std.sync.Channel<core.Msg>, wake: Wake) needs { http.Client, std.sys.Clock, std.os.Libc } {
+pub fn likes_worker(calls: std.sync.Channel<lanes.Call>, inbox: std.sync.Channel<core.Msg>, wake: Wake) needs { http.Client, std.sys.Clock, std.os.Libc } {
     let desk = LikesDesk {}
     while true {
         let call = if desk.resting() { (try calls.recv()).ok() } else { calls.try_recv().ok() }
-        if call is .Some(errand) {
-            for msg in desk.take(errand) { tell(inbox, wake, msg.clone()) }
+        if call is .Some(asked) {
+            for msg in desk.take(asked) { tell(inbox, wake, msg.clone()) }
         } else if desk.resting() {
             break
         } else {

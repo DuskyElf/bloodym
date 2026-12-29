@@ -1,23 +1,25 @@
 namespace bloodym
 
-priv fn pop_last_char(s: str) -> str {
-    if s.is_empty() { return "" }
-    let prev = s.floor_char_boundary(s.len() - 1)
-    let out = std.bytes.Bytes.new()
-    out.push_str(s[0..prev])
-    (try out.to_str()).ok() ?? ""
+priv fn drop_last(s: str) -> str {
+    if s.is_empty() { "" } else { s[0..std.text.prev_grapheme(s, s.len())].clone() }
 }
 
-priv fn append_ascii(s: str, code: u32) -> str {
+priv fn append(s: str, code: u32) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str(s)
-    out.push_byte(code.to_u8())
+    let _ = out.push_scalar(code)
     (try out.to_str()).ok() ?? s.clone()
 }
 
-priv fn is_printable_ascii(code: u32, mods: u8) -> bool {
+priv fn is_text(code: u32) -> bool {
+    let is_control = code < 32 || (code >= 127 && code < 160)
+    let is_special_key = code >= 0xE000 && code <= 0xF8FF
+    !is_control && !is_special_key
+}
+
+priv fn types_text(code: u32, mods: u8) -> bool {
     let m = mods & (terminal.MOD_CTRL | terminal.MOD_ALT | terminal.MOD_SUPER)
-    m == 0 && code >= 32 && code <= 126
+    m == 0 && is_text(code)
 }
 
 priv fn handle_palette_key(s: core.State, code: u32, mods: u8) -> Option<core.Msg> {
@@ -31,10 +33,10 @@ priv fn handle_palette_key(s: core.State, code: u32, mods: u8) -> Option<core.Ms
 
 priv fn handle_palette_edit(text: str, code: u32, mods: u8) -> Option<core.Msg> {
     if code == terminal.KEY_BACKSPACE {
-        return .Some(.PaletteInput(pop_last_char(text)))
+        return .Some(.PaletteInput(drop_last(text)))
     }
-    if is_printable_ascii(code, mods) {
-        return .Some(.PaletteInput(append_ascii(text, code)))
+    if types_text(code, mods) {
+        return .Some(.PaletteInput(append(text, code)))
     }
     .None
 }
@@ -43,10 +45,10 @@ priv fn handle_search_key(s: core.State, code: u32, mods: u8) -> Option<core.Msg
     if code == terminal.KEY_ESCAPE { return .Some(.CloseOverlay) }
     if code == terminal.KEY_ENTER { return .Some(.SubmitSearch(s.query.clone())) }
     if code == terminal.KEY_BACKSPACE {
-        return .Some(.SearchInput(pop_last_char(s.query)))
+        return .Some(.SearchInput(drop_last(s.query)))
     }
-    if is_printable_ascii(code, mods) {
-        return .Some(.SearchInput(append_ascii(s.query, code)))
+    if types_text(code, mods) {
+        return .Some(.SearchInput(append(s.query, code)))
     }
     .None
 }

@@ -1,125 +1,20 @@
 namespace bloodym
 
-priv fn emit_msg(inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker, move msg: core.Msg) needs { terminal.TermWakeSys } {
-    let _ = inbox.try_send(move msg)
-    let _ = waker.wake()
+pub layer FromTerminal(waker: terminal.Waker): lanes.Front needs { terminal.TermWakeSys } {
+    fn ring() { let _ = waker.wake() }
+    fn seen() -> bool { true }
 }
 
-priv fn run_load_home(inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, std.sys.Clock, terminal.TermWakeSys } {
-    let res = try innertube.fetch_home(innertube.Account {}, "")
-    match move res {
-        .Ok(page) => emit_msg(inbox, waker, .HomeLoaded { mood: "", moods: [], shelves: page.shelves.clone() })
-        .Err(_) => emit_msg(inbox, waker, .NetworkError { detail: "Home feed unavailable" })
-    }
+pub fn flush_effects(mut s: core.State, l: lanes.Lanes) {
+    let asks = std.mem.replace(mut s.asks, [])
+    for ask in move asks { l.take(.Core(move ask)) }
+    let orders = std.mem.replace(mut s.orders, [])
+    for order in move orders { l.order(move order) }
 }
 
-priv fn run_search(query: str, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, terminal.TermWakeSys } {
-    let res = try innertube.search_songs(query)
-    match move res {
-        .Ok(tracks) => emit_msg(inbox, waker, .SearchLoaded { query: query.clone(), tracks })
-        .Err(_) => emit_msg(inbox, waker, .SearchFailed(query.clone()))
-    }
-}
-
-priv fn run_fetch_next(vid: str, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, terminal.TermWakeSys } {
-    if (try innertube.fetch_next(vid)).ok() is .Some(next) {
-        emit_msg(inbox, waker, .NextLoaded { video_id: vid.clone(), tracks: next.tracks })
-    }
-}
-
-priv fn run_fetch_lyrics(vid: str, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, terminal.TermWakeSys } {
-    let res = (try innertube.fetch_lyrics(vid)).ok() ?? core.LyricsResult { video_id: vid.clone(), text: "", source: "none" }
-    emit_msg(inbox, waker, .LyricsLoaded { result: move res })
-}
-
-priv fn handle_ask(move ask: core.Ask, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, std.sys.Clock, terminal.TermWakeSys } {
-    match move ask {
-        .LoadHome { .. } => run_load_home(inbox, waker)
-        .Search { query } => run_search(query, inbox, waker)
-        .FetchNext { video_id } => run_fetch_next(video_id, inbox, waker)
-        .FetchLyrics { video_id } => run_fetch_lyrics(video_id, inbox, waker)
-        _ => {}
-    }
-}
-
-pub fn library_worker(asks: std.sync.Channel<core.Ask>, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, std.sys.Clock, terminal.TermWakeSys } {
-    while (try asks.recv()).ok() is .Some(ask) {
-        handle_ask(move ask, inbox, waker)
-    }
-}
-
-pub fn stream_worker(lane: innertube.StreamQueue, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.JscUnlock, innertube.SixLine, terminal.TermWakeSys } {
-    let desk = innertube.Desk {}
-    while lane.next(mut desk) is .Some(news) {
-        for msg in news { emit_msg(inbox, waker, msg.clone()) }
-    }
-}
-
-priv fn to_play_status(st: audio.EngineState) -> core.PlayStatus {
-    if st == .Loading { return .Loading }
-    if st == .Playing { return .Playing }
-    if st == .Paused { return .Paused }
-    if st == .Ended { return .Ended }
-    if st == .Failed { return .Failed }
-    .Stopped
-}
-
-priv fn apply_order(p: audio.Player, ord: core.Order) needs { audio.Native } {
-    match ord {
-        .PlayUrl { url, user_agent, .. } => { let _ = p.load(url, user_agent) }
-        .SetPaused(flag) => p.set_paused(flag)
-        .Stop => p.stop()
-        .SeekMs(ms) => p.seek_ms(ms)
-        .SetVolume { volume, muted } => p.set_volume(volume, muted)
-    }
-}
-
-pub struct Heard { pub take: u64 = 0, pub state: audio.EngineState = .Stopped, pub second: u64 = 0, pub held: bool = false }
-
-pub fn Heard.follow(mut h: Heard, ord: core.Order) {
-    match ord {
-        .PlayUrl { take, .. } => h = Heard { take }
-        .SetPaused(on) => h.held = on
-        _ => {}
-    }
-}
-
-pub fn Heard.busy(h: Heard) -> bool { h.state == .Playing || h.state == .Loading || (h.state == .Paused && !h.held) }
-
-priv fn emit_snapshot(p: audio.Player, mut h: Heard, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker) needs { audio.Native, terminal.TermWakeSys } {
-    let snap = p.snapshot()
-    let second = snap.pos_ms / 1000
-    if snap.state == h.state && second == h.second { return }
-    h.state = snap.state
-    h.second = second
-    if snap.trouble() is .Some(detail) { return emit_msg(inbox, waker, .AudioError { take: h.take, pos_ms: snap.pos_ms, detail }) }
-    emit_msg(inbox, waker, .AudioTick { take: h.take, status: to_play_status(snap.state), pos_ms: snap.pos_ms, dur_ms: snap.dur_ms })
-}
-
-pub fn audio_worker(orders: std.sync.Channel<core.Order>, inbox: std.sync.Channel<core.Msg>, waker: terminal.Waker, null_output: bool) needs { audio.Native, terminal.TermWakeSys } {
-    let .Some(p) = audio.Player.open(null_output) else { return }
-    defer audio.Player.close(move p)
-    let heard = Heard {}
-    while true {
-        let patience: u64 = if heard.busy() { 200_000_000 } else { 3_600_000_000_000 }
-        match orders.recv_timeout(patience) {
-            .Ok(ord) => {
-                heard.follow(ord)
-                apply_order(p, ord)
-            }
-            .Err(.Timeout) => {}
-            .Err(.Closed) => break
-        }
-        emit_snapshot(p, mut heard, inbox, waker)
-    }
-}
-
-pub fn flush_effects(mut s: core.State, asks: std.sync.Channel<core.Ask>, lanes: innertube.StreamLanes, orders: std.sync.Channel<core.Order>) {
-    let pending_asks = std.mem.replace(mut s.asks, [])
-    for a in move pending_asks {
-        if lanes.takes(a) { continue }
-        let _ = asks.try_send(move a)
-    }
-    let pending_orders = std.mem.replace(mut s.orders, [])
-    for o in move pending_orders { let _ = orders.try_send(move o) }
+pub fn heed(mut s: core.State, move msg: core.Msg, l: lanes.Lanes) {
+    let was = s.page
+    core.on(mut s, move msg)
+    if was != .Mix && s.page == .Mix && s.lib.mix.loading { l.take(.Mix { id: s.lib.mix.card.id.clone() }) }
+    flush_effects(mut s, l)
 }

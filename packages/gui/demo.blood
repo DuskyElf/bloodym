@@ -15,10 +15,10 @@ priv fn every_other(ids: Vec<u32>, from: u64, step: u64) -> Vec<u32> {
 pub fn demo_state(dir: str) -> State needs { std.sys.Fs } {
     let s = State {}
     let songs = innertube.parse_search(fixture(dir, "search.json").view_of())
-    let page = home_from_fixture(dir)
+    let page = lanes.home_from_fixture(dir)
     core.on(mut s.core, .HomeLoaded { mood: "", moods: page.moods.clone(), shelves: page.shelves.clone() })
     let quick = intern_all(mut s, songs)
-    let mix = intern_all(mut s, mix_from_fixture(dir))
+    let mix = intern_all(mut s, lanes.mix_from_fixture(dir))
     s.core.lib.playlists = [
         core.Playlist { name: "Velvet Hours", tracks: quick.clone() },
         core.Playlist { name: "Night Shift", tracks: every_other(mix, 0, 2) },

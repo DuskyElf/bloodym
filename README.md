@@ -109,7 +109,8 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `Ctrl+K` | Command palette |
 | `/` | Search YouTube Music |
 | `j` / `k` or `↑` / `↓` | Move selection |
-| `Enter` | Play selected track |
+| `Enter` | Play the selected track, or open the selected playlist, album or artist |
+| `Esc` | Close the search box or palette, or go back to Home |
 | `Space` | Play / pause |
 | `n` / `p` | Next / previous track |
 | `←` / `→` | Seek ±5s |

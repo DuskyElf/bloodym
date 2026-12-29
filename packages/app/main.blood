@@ -22,7 +22,7 @@ priv fn run_cli_search(query: str) -> u8 needs { http.Client, std.sys.Stdio } {
     0
 }
 
-priv fn run_tui_session(move initial: core.State, load_home: bool, null_audio: bool, save_path: str) -> u8 needs {
+priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) -> u8 needs {
     std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, std.tasks.Tasks
 } {
     let config = tui.RunConfig { title: "Bloodym", mouse: true }
@@ -31,55 +31,55 @@ priv fn run_tui_session(move initial: core.State, load_home: bool, null_audio: b
     let wake = terminal.WakeChannel.open()
     defer terminal.WakeChannel.close(move wake)
     let waker = wake.waker()
-    let inbox = std.sync.Channel.new<core.Msg>(64)
-    defer std.sync.Channel.release(move inbox)
-    let asks = std.sync.Channel.new<core.Ask>(32)
-    defer std.sync.Channel.release(move asks)
-    let orders = std.sync.Channel.new<core.Order>(32)
-    defer std.sync.Channel.release(move orders)
-    let lanes = innertube.StreamLanes.new()
-    defer innertube.StreamLanes.release(move lanes)
+    let l = lanes.Lanes.open()
+    defer l.release()
     let state = move initial
-    if load_home {
-        state.home_loading = true
-        let _ = asks.try_send(.LoadHome { mood: "" })
-    }
-    let _ = orders.try_send(.SetVolume { volume: state.play.volume, muted: state.play.muted })
+    if live { prepare(mut state) }
+    l.order(.SetVolume { volume: state.play.volume, muted: state.play.muted })
+    flush_effects(mut state, l)
     let status: i32 = 0
-    scope {
-        let lib_t = fork { library_worker(asks, inbox, waker) }
-        let now_t = fork { stream_worker(lanes.now, inbox, waker) }
-        let ahead_t = fork { stream_worker(lanes.ahead, inbox, waker) }
-        let aud_t = fork { audio_worker(orders, inbox, waker, null_audio) }
-        status = tui.run(
-            mut rt, mut state, config, wake, inbox,
-            { mut s, mut v => draw_app(s, mut v) },
-            { mut s, move msg => handle_msg(mut s, move msg, asks, lanes, orders, save_path) },
-            { mut s, ev, _ => handle_input(mut s, ev, asks, lanes, orders, save_path) },
-        )
-        std.sync.Channel.close(asks)
-        lanes.close()
-        std.sync.Channel.close(orders)
-        std.sync.Channel.close(inbox)
-        let _ = lib_t.join()
-        let _ = now_t.join()
-        let _ = ahead_t.join()
-        let _ = aud_t.join()
+    provide { FromTerminal(waker) } {
+        scope {
+            let library = fork { lanes.library_worker("", l) }
+            let fast = fork { lanes.fast_worker("", l) }
+            let words = fork { lanes.words_worker(l) }
+            let now = fork { lanes.stream_worker(innertube.Lock {}, l.streams.now, live, l.inbox) }
+            let ahead = fork { lanes.stream_worker(innertube.Lock {}, l.streams.ahead, false, l.inbox) }
+            let sound = fork { lanes.audio_worker(false, l) }
+            status = tui.run(
+                mut rt, mut state, config, wake, l.inbox,
+                { mut s, mut v => draw_app(s, mut v) },
+                { mut s, move msg => handle_msg(mut s, move msg, l, save_path) },
+                { mut s, ev, _ => handle_input(mut s, ev, l, save_path) },
+            )
+            l.close()
+            let _ = library.join()
+            let _ = fast.join()
+            let _ = words.join()
+            let _ = now.join()
+            let _ = ahead.join()
+            let _ = sound.join()
+        }
     }
     state.save_on_quit(save_path, if status == 0 { 0 } else { 1 })
 }
 
-priv fn handle_msg(mut s: core.State, move msg: core.Msg, asks: std.sync.Channel<core.Ask>, lanes: innertube.StreamLanes, orders: std.sync.Channel<core.Order>, save: str) -> tui.Action needs { std.sys.Clock, std.sys.Fs } {
+priv fn prepare(mut s: core.State) {
+    core.on(mut s, .LoadHome)
+    let restored = s.now_id()
+    if !restored.is_empty() { s.asks.push(.Prefetch { video_id: restored }) }
+}
+
+priv fn handle_msg(mut s: core.State, move msg: core.Msg, l: lanes.Lanes, save: str) -> tui.Action needs { std.sys.Clock, std.sys.Fs } {
     s.wall_s = std.time.wall_ns().to_u64() / 1_000_000_000
-    core.on(mut s, move msg)
+    heed(mut s, move msg, l)
     s.keep_likes(save)
-    flush_effects(mut s, asks, lanes, orders)
     if s.quit { .Quit } else { .Redraw }
 }
 
-priv fn handle_input(mut s: core.State, ev: terminal.Event, asks: std.sync.Channel<core.Ask>, lanes: innertube.StreamLanes, orders: std.sync.Channel<core.Order>, save: str) -> tui.Action needs { std.sys.Clock, std.sys.Fs } {
+priv fn handle_input(mut s: core.State, ev: terminal.Event, l: lanes.Lanes, save: str) -> tui.Action needs { std.sys.Clock, std.sys.Fs } {
     let .Some(msg) = map_event(s, ev) else { return .None }
-    handle_msg(mut s, move msg, asks, lanes, orders, save)
+    handle_msg(mut s, move msg, l, save)
 }
 
 priv fn write_report(rep: ReplayReport) -> u8 needs { std.sys.Stdio } {
@@ -114,7 +114,7 @@ priv fn dispatch_flag(args: Vec<str>) -> u8 needs {
     if is_headless_flag(args[0]) { return run_headless_cmd(args) }
     if args[0] == "--demo" {
         let dir = if args.len() > 1 { args[1].clone() } else { "fixtures" }
-        return run_tui_session(seed_demo_state(dir), false, false, "")
+        return run_tui_session(seed_demo_state(dir), false, "")
     }
     if args[0] == "--live-check" { return run_live_check(if args.len() > 1 { args[1].clone() } else { "" }) }
     if args[0] == "--search" && args.len() > 1 { return run_cli_search(args[1]) }
@@ -126,7 +126,7 @@ priv fn dispatch_args(args: Vec<str>) -> u8 needs {
 } {
     if args.is_empty() {
         let cfg = config_dir()
-        return run_tui_session(core.State.load_dir(cfg), true, false, cfg)
+        return run_tui_session(core.State.load_dir(cfg), true, cfg)
     }
     dispatch_flag(args)
 }

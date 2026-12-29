@@ -1,4 +1,4 @@
-namespace gui
+namespace lanes
 
 pub struct HomeDesk {
     pub account: innertube.Account = innertube.Account {}

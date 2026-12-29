@@ -18,6 +18,22 @@ test "renders layout, vein bar, and palette" {
     }
 }
 
+test "a home of only cards shows its sections, opens a card and comes back to it" {
+    let s = core.State {}
+    let cards: Vec<core.Pick> = [core.Pick.Card(core.Card { id: "PL1", title: "Slow Sunday", by: "Playlist" }), core.Pick.Card(core.Card { id: "PL2", title: "Night Shift", by: "Album" })]
+    core.on(mut s, .HomeLoaded { mood: "", moods: [], shelves: [core.Feed { title: "Fresh playlists", picks: cards }] })
+    let app = tui.TestApp.new<core.Msg>(120, 36)
+    let _ = app.draw { mut v => draw_app(s, mut v) }
+    assert app.contains("Fresh playlists")
+    assert app.contains("Slow Sunday")
+    assert app.contains("Night Shift")
+    core.on(mut s, .MoveSelection(1))
+    core.on(mut s, .ActivateSelected)
+    assert s.page == .Mix && s.lib.mix.card.id == "PL2"
+    core.on(mut s, .CloseOverlay)
+    assert s.page == .Home && s.selected == 1
+}
+
 test "renders cleanly on narrow terminal without drawer" {
     provide { std.sys.Host } {
         let s = seed_demo_state("fixtures")
@@ -37,6 +53,11 @@ test "keyboard shortcuts map to core messages" {
     core.on(mut s, .OpenSearch)
     let ev_a = terminal.Event.Key { code: 'a', mods: 0, kind: terminal.KEY_PRESS, key: 'a' }
     assert map_event(s, ev_a) == .Some(.SearchInput("a"))
+    let ev_accent = terminal.Event.Key { code: 'ã', mods: 0, kind: terminal.KEY_PRESS, key: 'ã' }
+    assert map_event(s, ev_accent) == .Some(.SearchInput("ã"))
+    s.query = "pae\u{301}"
+    let ev_back = terminal.Event.Key { code: terminal.KEY_BACKSPACE, mods: 0, kind: terminal.KEY_PRESS, key: terminal.KEY_BACKSPACE }
+    assert map_event(s, ev_back) == .Some(.SearchInput("pa"))
 }
 
 test "full headless replay exercises innertube, core, tui, and ffmpeg" {
@@ -58,33 +79,25 @@ test "songs to play and songs ahead go to their own lanes, and the rest to the l
             http.ClientStubCtrl.on_post("/youtubei/v1/visitor_id", 200, "{\"responseContext\":{\"visitorData\":\"g1\"}}")
             http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, "{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"adaptiveFormats\":[$format]}}")
             http.ClientStubCtrl.on_get("/play", 206, "ab")
-            let asks = std.sync.Channel.unbounded<core.Ask>()
-            defer std.sync.Channel.release(move asks)
-            let orders = std.sync.Channel.unbounded<core.Order>()
-            defer std.sync.Channel.release(move orders)
-            let lanes = innertube.StreamLanes.new()
-            defer innertube.StreamLanes.release(move lanes)
+            let l = lanes.Lanes.open()
+            defer l.release()
             let s = core.State { asks: [.ResolveAndPlay { track_idx: 1, video_id: "p1" }, .Prefetch { video_id: "p2" }, .FetchNext { video_id: "p1" }] }
-            flush_effects(mut s, asks, lanes, orders)
+            flush_effects(mut s, l)
             let desk = innertube.Desk {}
-            assert (lanes.now.next(mut desk) ?? [])[0] is .StreamResolved { track_idx: 1, .. }
-            assert (lanes.ahead.next(mut desk) ?? [])[0] is .StreamResolved { video_id: "p2", .. }
-            assert asks.len() == 1
+            assert (l.streams.now.next(mut desk) ?? [])[0] is .StreamResolved { track_idx: 1, .. }
+            assert (l.streams.ahead.next(mut desk) ?? [])[0] is .StreamResolved { video_id: "p2", .. }
+            assert l.library.len() == 1
         }
     }
 }
 
 test "a like in the terminal is on disk before the session ends" {
     provide { std.sys.MemFs, std.sys.Clock.Live } {
-        let asks = std.sync.Channel.unbounded<core.Ask>()
-        defer std.sync.Channel.release(move asks)
-        let orders = std.sync.Channel.unbounded<core.Order>()
-        defer std.sync.Channel.release(move orders)
-        let lanes = innertube.StreamLanes.new()
-        defer innertube.StreamLanes.release(move lanes)
+        let l = lanes.Lanes.open()
+        defer l.release()
         let s = core.State.load_dir("/cfg")
         let idx = s.lib.intern(core.Track { id: "song" })
-        let _ = handle_msg(mut s, .ToggleLike(idx), asks, lanes, orders, "/cfg")
+        let _ = handle_msg(mut s, .ToggleLike(idx), l, "/cfg")
         assert core.State.load_dir("/cfg").lib.is_liked(0)
     }
 }

@@ -166,8 +166,29 @@ pub fn State.page_title(s: State) -> str {
     }
 }
 
+pub fn State.home_items(s: State) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for sh in s.lib.shelves {
+        for item in sh.items { out.push(item.clone()) }
+    }
+    out
+}
+
+pub fn State.row_count(s: State) -> u64 {
+    if s.page == .Home { s.home_items().len() } else { s.visible_tracks().len() }
+}
+
+pub fn State.selected_item(s: State) -> Option<Item> {
+    if s.page == .Home {
+        let items = s.home_items()
+        return if s.selected < items.len() { .Some(items[s.selected].clone()) } else { .None }
+    }
+    let list = s.visible_tracks()
+    if s.selected < list.len() { .Some(.Song(list[s.selected])) } else { .None }
+}
+
 pub fn State.clamp_selection(mut s: State) {
-    let len = s.visible_tracks().len()
+    let len = s.row_count()
     if len == 0 {
         s.selected = 0
     } else if s.selected >= len {

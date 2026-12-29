@@ -139,7 +139,7 @@ priv fn request_lyrics(mut s: State, vid: str) {
 }
 
 priv fn move_selection(mut s: State, delta: i64) {
-    let len = s.visible_tracks().len()
+    let len = s.row_count()
     if len == 0 { return }
     let next = std.num.clamp(s.selected.to_i64() + delta, 0i64, (len - 1).to_i64())
     s.selected = next.to_u64()
@@ -152,6 +152,15 @@ priv fn close_overlay(mut s: State) {
         s.search_editing = false
     } else {
         s.toast = ""
+        if s.page == .Mix { leave_card(mut s) }
+    }
+}
+
+priv fn leave_card(mut s: State) {
+    go_page(mut s, .Home)
+    let items = s.home_items()
+    for i in 0..items.len() {
+        if items[i] is .Card(card) && card.id == s.lib.mix.card.id { s.selected = i }
     }
 }
 
@@ -237,14 +246,25 @@ priv fn toggle_mute(mut s: State) {
 
 priv fn on_play_select(mut s: State, move msg: Msg) {
     match move msg {
-        .ActivateSelected => play_at_page_index(mut s, s.selected)
+        .ActivateSelected => activate_selected(mut s)
         .PlayIndexInPage(i) => play_at_page_index(mut s, i)
         .PlayTrack(idx) => play_single(mut s, idx)
         other => on_queue_ctl(mut s, move other)
     }
 }
 
+priv fn activate_selected(mut s: State) {
+    if s.page != .Home { return play_at_page_index(mut s, s.selected) }
+    let items = s.home_items()
+    if s.selected >= items.len() { return }
+    if items[s.selected] is .Card(card) { return open_card(mut s, card.clone()) }
+    let ahead = 0u64
+    for i in 0..s.selected { if items[i] is .Song(_) { ahead += 1 } }
+    play_at_page_index(mut s, ahead)
+}
+
 priv fn play_single(mut s: State, idx: u32) {
+    s.lib.mix.queued = false
     s.queue.start([idx], 0)
     request_track_play(mut s, idx)
 }
@@ -260,18 +280,12 @@ priv fn on_queue_ctl(mut s: State, move msg: Msg) {
 }
 
 priv fn play_at_page_index(mut s: State, idx: u64) {
-    let list = s.visible_tracks()
-    if idx >= list.len() { return }
-    let track_idx = list[idx]
-    s.queue.start(move list, idx)
-    request_track_play(mut s, track_idx)
-    prefetch_upcoming(mut s)
+    play_list_at(mut s, s.visible_tracks(), idx)
+    s.lib.mix.queued = s.page == .Mix && !s.lib.mix.tracks.is_empty()
 }
 
 priv fn queue_selected(mut s: State) {
-    let list = s.visible_tracks()
-    if s.selected >= list.len() { return }
-    let id = list[s.selected]
+    let .Some(.Song(id)) = s.selected_item() else { return }
     s.queue.enqueue(id)
     s.toast = "Added to queue"
 }
@@ -297,9 +311,8 @@ priv fn toggle_like_now(mut s: State) {
 }
 
 priv fn toggle_like_selected(mut s: State) {
-    let list = s.visible_tracks()
-    if s.selected >= list.len() { return }
-    press_like(mut s, list[s.selected])
+    let .Some(.Song(idx)) = s.selected_item() else { return }
+    press_like(mut s, idx)
 }
 
 priv fn open_search(mut s: State) {

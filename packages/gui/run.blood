@@ -4,110 +4,86 @@ priv const COVER_HANDS: u64 = 6
 priv const COVERS_KEPT: u64 = 2_000
 
 struct Lines {
-    inbox: std.sync.Channel<core.Msg>
-    errands: std.sync.Channel<Errand>
-    fast: std.sync.Channel<Errand>
+    lanes: lanes.Lanes
     doors: std.sync.Channel<Errand>
     chores: std.sync.Channel<Errand>
     updates: std.sync.Channel<UpdateNews>
-    streams: innertube.StreamLanes
-    likes: std.sync.Channel<Errand>
-    words: std.sync.Channel<Errand>
-    orders: std.sync.Channel<SoundCall>
+    likes: std.sync.Channel<lanes.Call>
     wants: std.sync.Channel<Want>
     stock: std.sync.Channel<Want>
     painted: std.sync.Channel<Painted>
     art_wants: std.sync.Channel<Want>
     art: std.sync.Channel<Painted>
-    lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str>>>
     cover_gate: CoverGate
     wake: Wake
 }
 
 fn Lines.open() -> Lines needs { std.os.Libc, std.sys.ProcSys } {
     Lines {
-        inbox: std.sync.Channel.unbounded()
-        errands: std.sync.Channel.unbounded()
-        fast: std.sync.Channel.unbounded()
+        lanes: lanes.Lanes.open()
         doors: std.sync.Channel.unbounded()
         chores: std.sync.Channel.unbounded()
         updates: std.sync.Channel.unbounded()
-        streams: innertube.StreamLanes.new()
         likes: std.sync.Channel.unbounded()
-        words: std.sync.Channel.unbounded()
-        orders: std.sync.Channel.unbounded()
         wants: std.sync.Channel.unbounded()
         stock: std.sync.Channel.unbounded()
         painted: std.sync.Channel.unbounded()
         art_wants: std.sync.Channel.unbounded()
         art: std.sync.Channel.unbounded()
-        lyric_ids: std.sync.Shared.new_mutex<Map<str, str>>(Map.new())
         cover_gate: CoverGate.new()
         wake: Wake.open()
     }
 }
 
 fn Lines.release(move l: Lines) {
-    let Lines { inbox, errands, fast, doors, chores, updates, streams, likes, words, orders, wants, stock, painted, art_wants, art, lyric_ids, cover_gate, .. } = move l
-    std.sync.Channel.release(move inbox)
-    std.sync.Channel.release(move errands)
-    std.sync.Channel.release(move fast)
+    let Lines { lanes: shared, doors, chores, updates, likes, wants, stock, painted, art_wants, art, cover_gate, .. } = move l
+    lanes.Lanes.release(move shared)
     std.sync.Channel.release(move doors)
     std.sync.Channel.release(move chores)
     std.sync.Channel.release(move updates)
-    innertube.StreamLanes.release(move streams)
     std.sync.Channel.release(move likes)
-    std.sync.Channel.release(move orders)
     std.sync.Channel.release(move wants)
-    std.sync.Channel.release(move words)
     std.sync.Channel.release(move stock)
     std.sync.Channel.release(move painted)
     std.sync.Channel.release(move art_wants)
     std.sync.Channel.release(move art)
-    std.sync.Shared.release_with(move lyric_ids) { move m => let _ = std.sync.Mutex.into_inner(move m) }
     cover_gate.release()
 }
 
 priv fn Lines.hang_up(l: Lines) {
-    std.sync.Channel.close(l.errands)
-    std.sync.Channel.close(l.fast)
+    l.lanes.close()
     std.sync.Channel.close(l.doors)
     std.sync.Channel.close(l.chores)
-    l.streams.close()
     std.sync.Channel.close(l.likes)
-    std.sync.Channel.close(l.orders)
     std.sync.Channel.close(l.wants)
-    std.sync.Channel.close(l.words)
     std.sync.Channel.close(l.stock)
     std.sync.Channel.close(l.art_wants)
 }
 
-priv fn Lines.route(l: Lines, move errand: Errand) {
-    if errand is .Update(_) { let _ = l.chores.try_send(move errand); return }
-    if errand.for_door() { let _ = l.doors.try_send(move errand); return }
-    if errand.for_likes() { let _ = l.likes.try_send(move errand); return }
-    if errand.for_words() { let _ = l.words.try_send(move errand); return }
-    if errand.for_fast() { let _ = l.fast.try_send(move errand); return }
-    let _ = l.errands.try_send(move errand)
+priv fn Lines.ask(l: Lines, move ask: core.Ask) {
+    if ask is .LoadLikes { .. } | .Rate { .. } { let _ = l.likes.try_send(.Core(move ask)); return }
+    l.lanes.take(.Core(move ask))
 }
 
 fn Lines.hand_out(l: Lines, move errand: Errand) {
-    if errand is .Core(ask) && l.streams.takes(ask) { return }
-    l.route(move errand)
+    match move errand {
+        .Core(ask) => l.ask(move ask)
+        .Mix { id } => l.lanes.take(.Mix { id })
+        .Update(chore) => { let _ = l.chores.try_send(.Update(chore)) }
+        door => { let _ = l.doors.try_send(move door) }
+    }
 }
 
 fn Lines.admit(l: Lines, cookie: str) {
-    l.streams.session(cookie)
+    l.lanes.session(cookie)
     let _ = l.likes.try_send(.Session { cookie: cookie.clone() })
-    let _ = l.fast.try_send(.Session { cookie: cookie.clone() })
-    let _ = l.errands.try_send(.Session { cookie: cookie.clone() })
 }
 
 priv fn Lines.pass(l: Lines, mut s: State) {
     let errands = std.mem.replace(mut s.errands, [])
     for errand in move errands { l.hand_out(move errand) }
     let orders = std.mem.replace(mut s.core.orders, [])
-    for order in move orders { let _ = l.orders.try_send(.Order(move order)) }
+    for order in move orders { l.lanes.order(move order) }
 }
 
 priv fn Lines.heed_updates(l: Lines, mut s: State) {
@@ -120,7 +96,7 @@ priv fn Lines.pump(l: Lines, mut s: State, mut cmds: ui.Cmds<Msg>) needs { NowCe
     l.wake.hush()
     let was = s.core.toast.clone()
     let news: Vec<core.Msg> = []
-    let _ = l.inbox.drain(mut news)
+    let _ = l.lanes.inbox.drain(mut news)
     for msg in move news {
         for want in covers_ahead(msg, s.scale) { let _ = l.stock.try_send(want.clone()) }
         hear(mut s, move msg)
@@ -201,7 +177,7 @@ priv fn Launch.lock(k: Launch, patient: bool) -> innertube.Lock {
 
 priv fn note_visibility(l: Lines, mut was_seen: bool) needs { Glass } {
     let seen = Glass.seen() != 0
-    if seen && !was_seen { let _ = l.orders.try_send(.Wake) }
+    if seen && !was_seen { let _ = l.lanes.orders.try_send(.Wake) }
     was_seen = seen
 }
 
@@ -261,29 +237,31 @@ priv fn window_loop(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Win
 
 priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.WindowHost, std.sys.Host, std.sys.ProcSys, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, Glass, NowCenter, std.tasks.Tasks } {
     let status: u8 = 0
-    scope {
-        let library = fork { library_worker(launch.fixtures, l.errands, l.lyric_ids, l.inbox, l.wake) }
-        let fast = fork { fast_worker(launch.fixtures, l.fast, l.inbox, l.wake) }
-        let streams = fork { stream_worker(launch.lock(false), l.streams.now, true, l.inbox, l.wake) }
-        let ahead = fork { stream_worker(launch.lock(true), l.streams.ahead, false, l.inbox, l.wake) }
-        let likes = fork { likes_worker(l.likes, l.inbox, l.wake) }
-        let door = fork { account_worker(launch.helper, l) }
-        let upkeep = fork { update_worker(launch.updater, l) }
-        let words = fork { words_worker(l.words, l.lyric_ids, l.inbox, l.wake) }
-        let sound = fork { audio_worker(launch.silent, l.orders, l.inbox, l.wake) }
-        status = window_loop(mut s, l, launch)
-        l.hang_up()
-        status = s.core.save_on_quit(launch.save, status)
-        let _ = sound.join()
-        std.os.exit(status)
-        let _ = library.join()
-        let _ = fast.join()
-        let _ = streams.join()
-        let _ = ahead.join()
-        let _ = likes.join()
-        let _ = door.join()
-        let _ = upkeep.join()
-        let _ = words.join()
+    provide { FromWindow(l.wake) } {
+        scope {
+            let library = fork { lanes.library_worker(launch.fixtures, l.lanes) }
+            let fast = fork { lanes.fast_worker(launch.fixtures, l.lanes) }
+            let streams = fork { lanes.stream_worker(launch.lock(false), l.lanes.streams.now, true, l.lanes.inbox) }
+            let ahead = fork { lanes.stream_worker(launch.lock(true), l.lanes.streams.ahead, false, l.lanes.inbox) }
+            let likes = fork { likes_worker(l.likes, l.lanes.inbox, l.wake) }
+            let door = fork { account_worker(launch.helper, l) }
+            let upkeep = fork { update_worker(launch.updater, l) }
+            let words = fork { lanes.words_worker(l.lanes) }
+            let sound = fork { lanes.audio_worker(launch.silent, l.lanes) }
+            status = window_loop(mut s, l, launch)
+            l.hang_up()
+            status = s.core.save_on_quit(launch.save, status)
+            let _ = sound.join()
+            std.os.exit(status)
+            let _ = library.join()
+            let _ = fast.join()
+            let _ = streams.join()
+            let _ = ahead.join()
+            let _ = likes.join()
+            let _ = door.join()
+            let _ = upkeep.join()
+            let _ = words.join()
+        }
     }
     status
 }
@@ -292,7 +270,7 @@ pub fn run_window(move s: State, launch: Launch) -> u8 needs { ui.WindowHost, st
     let l = Lines.open()
     defer l.release()
     let status: u8 = 0
-    let _ = l.orders.try_send(.Order(.SetVolume { volume: s.core.play.volume, muted: s.core.play.muted }))
+    l.lanes.order(.SetVolume { volume: s.core.play.volume, muted: s.core.play.muted })
     l.pass(mut s)
     scope {
         let cleaner = fork { tidy_covers(launch.cache, COVERS_KEPT) }

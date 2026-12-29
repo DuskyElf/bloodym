@@ -1,0 +1,37 @@
+namespace lanes
+
+priv layer Unseen: Front {
+    fn ring() {}
+    fn seen() -> bool { false }
+}
+
+test "lyrics reuse what the radio answer already said about them" {
+    provide { std.sys.Host, Unseen } {
+        let next = std.sys.Fs.read_text("fixtures/next.json")?
+        let words = std.sys.Fs.read_text("fixtures/lyrics.json")?
+        provide { http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_post("/youtubei/v1/next", 200, next)
+            http.ClientStubCtrl.on_post("/youtubei/v1/browse", 200, words)
+            let l = Lanes.open()
+            defer l.release()
+            l.take(.Core(.FetchNext { video_id: "v1" }))
+            l.take(.Core(.FetchLyrics { video_id: "v1" }))
+            l.close()
+            library_worker("", l)
+            words_worker(l)
+            let asked = 0u64
+            for r in http.ClientStubCtrl.requests() { if r.url.contains("/next") { asked += 1 } }
+            assert asked == 1
+            assert l.inbox.len() == 2
+        }
+    }
+}
+
+test "a playlist asked for is still fetched when searches follow it" {
+    let old = Call.Mix { id: "OLD" }
+    let wanted = Call.Mix { id: "PL1" }
+    let half = Call.Core(.Search { query: "mo" })
+    let whole = Call.Core(.Search { query: "moon" })
+    let jobs = pick_fast(mut MixDesk {}, [old.clone(), wanted.clone(), move half, whole.clone(), wanted.clone()])
+    assert jobs == [move old, move whole, move wanted]
+}
