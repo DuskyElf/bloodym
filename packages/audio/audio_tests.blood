@@ -1,0 +1,67 @@
+namespace audio
+
+test "state codes map cleanly" {
+    assert state_from_code(0) == .Stopped
+    assert state_from_code(1) == .Loading
+    assert state_from_code(2) == .Playing
+    assert state_from_code(3) == .Paused
+    assert state_from_code(4) == .Ended
+    assert state_from_code(5) == .Failed
+}
+
+test "stop resets idle ended state and load sets loading synchronously" {
+    provide { Native } {
+        let .Some(p) = Player.open(true) else {
+            assert false
+            return
+        }
+        defer Player.close(move p)
+        assert p.load("fixtures/tone.wav", "")
+        assert p.wait_done() == .Ended
+        p.stop()
+        assert p.snapshot().state == .Stopped
+        assert p.load("fixtures/tone.wav", "")
+        assert p.snapshot().state != .Stopped
+        let _ = p.wait_done()
+    }
+}
+
+test "ffmpeg decodes wav fixture to null sink" {
+    provide { Native } {
+        let .Some(p) = Player.open(true) else {
+            assert false
+            return
+        }
+        defer Player.close(move p)
+        p.set_volume(75, false)
+        assert p.load("fixtures/tone.wav", "")
+        let final_state = p.wait_done()
+        let snap = p.snapshot()
+        assert final_state == .Ended
+        assert snap.frames_decoded >= 4800
+    }
+}
+
+test "only decoder and output failures carry their own trouble" {
+    assert Snapshot { state: .Failed, failure: .Decode }.trouble() is .Some(_)
+    assert Snapshot { state: .Failed, failure: .Output }.trouble() is .Some(_)
+    assert Snapshot { state: .Failed, failure: .Network }.trouble() is .None
+    assert Snapshot { state: .Playing, failure: .Output }.trouble() is .None
+}
+
+test "a source that cannot be opened is a network failure until the next load" {
+    provide { Native } {
+        let .Some(p) = Player.open(true) else {
+            assert false
+            return
+        }
+        defer Player.close(move p)
+        assert p.load("fixtures/missing.wav", "")
+        p.seek_ms(70)
+        assert p.wait_done() == .Failed
+        assert p.snapshot().failure == .Network && p.snapshot().pos_ms == 70
+        assert p.load("fixtures/tone.wav", "")
+        assert p.wait_done() == .Ended
+        assert p.snapshot().failure == .None && p.snapshot().pos_ms == 100
+    }
+}

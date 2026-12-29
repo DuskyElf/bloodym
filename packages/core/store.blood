@@ -1,0 +1,92 @@
+namespace core
+
+@derive(std.Json)
+pub struct SavedState {
+    pub volume: u8 = 80
+    pub muted: bool = false
+    pub shuffle: bool = false
+    pub repeat: RepeatMode = .Off
+    pub side_compact: bool = false
+    pub side_w: u32 = 272
+    pub drawer: Drawer = .Queue
+    pub last_track_id: str = ""
+    pub last_pos_ms: u64 = 0
+}
+
+@derive(std.Json)
+pub struct SavedLibrary {
+    pub tracks: Vec<Track> = []
+    pub liked: Vec<u32> = []
+    pub playlists: Vec<Playlist> = []
+}
+
+pub fn State.snapshot_saved(s: State) -> SavedState {
+    let last_id = if s.current_track() is .Some(t) { t.id.clone() } else { "" }
+    SavedState {
+        volume: s.play.volume
+        muted: s.play.muted
+        shuffle: s.queue.shuffle
+        repeat: s.queue.repeat
+        side_compact: s.side_compact
+        side_w: s.side_w
+        drawer: s.drawer
+        last_track_id: last_id
+        last_pos_ms: s.play.pos_ms
+    }
+}
+
+pub fn State.snapshot_library(s: State) -> SavedLibrary {
+    SavedLibrary {
+        tracks: s.lib.tracks.clone()
+        liked: s.lib.local_likes()
+        playlists: s.lib.playlists.clone()
+    }
+}
+
+priv fn apply_library(mut s: State, move lib: SavedLibrary) {
+    for t in move lib.tracks {
+        let _ = s.lib.intern(move t)
+    }
+    for id in lib.liked {
+        if id.to_u64() < s.lib.tracks.len() { s.lib.liked.push(id) }
+    }
+    s.lib.playlists = move lib.playlists
+}
+
+priv fn apply_saved(mut s: State, move saved: SavedState) {
+    s.play.volume = saved.volume
+    s.play.muted = saved.muted
+    s.queue.shuffle = saved.shuffle
+    s.queue.repeat = saved.repeat
+    s.side_compact = saved.side_compact
+    s.side_w = saved.side_w
+    s.drawer = saved.drawer
+    if saved.last_track_id.is_empty() { return }
+    let .Some(idx) = s.lib.by_id.lookup(saved.last_track_id) else { return }
+    s.queue.start([idx], 0)
+    s.play.track = .Some(idx)
+    s.play.dur_ms = s.lib.tracks[idx.to_u64()].duration_ms
+    if saved.last_pos_ms > std.i64.MAX.to_u64() { return }
+    if s.play.dur_ms == 0 || saved.last_pos_ms < s.play.dur_ms { s.play.pos_ms = saved.last_pos_ms }
+}
+
+pub fn State.load_dir(dir: str) -> State needs { std.sys.Fs } {
+    let s = State {}
+    if (try std.sys.Fs.read_text("$dir/library.json")).ok() is .Some(txt) {
+        if (try std.json.decode<SavedLibrary>(txt)).ok() is .Some(lib) {
+            apply_library(mut s, move lib)
+        }
+    }
+    if (try std.sys.Fs.read_text("$dir/state.json")).ok() is .Some(txt) {
+        if (try std.json.decode<SavedState>(txt)).ok() is .Some(saved) {
+            apply_saved(mut s, move saved)
+        }
+    }
+    s
+}
+
+pub fn State.save_dir(s: State, dir: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.make_dir_all(dir) ?? {}
+    let _ = std.sys.write_text("$dir/state.json", std.json.encode(s.snapshot_saved())) ?? {}
+    let _ = std.sys.write_text("$dir/library.json", std.json.encode(s.snapshot_library())) ?? {}
+}

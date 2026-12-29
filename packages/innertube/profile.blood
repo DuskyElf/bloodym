@@ -1,0 +1,33 @@
+namespace innertube
+
+priv fn menu_header(popup: std.json.Cursor) -> Option<std.json.Cursor> {
+    let .Some(menu) = opt_obj(popup, "multiPageMenuRenderer") else { return .None }
+    let .Some(header) = opt_obj(menu, "header") else { return .None }
+    opt_obj(header, "activeAccountHeaderRenderer")
+}
+
+priv fn profile_header(root: std.json.Cursor) -> Option<std.json.Cursor> {
+    let .Some(actions) = opt_obj(root, "actions") else { return .None }
+    let .Some(first) = (try actions.index(0)).ok() else { return .None }
+    let .Some(open) = opt_obj(first, "openPopupAction") else { return .None }
+    let .Some(popup) = opt_obj(open, "popup") else { return .None }
+    menu_header(popup)
+}
+
+priv fn runs_of(c: std.json.Cursor, key: str) -> str {
+    if opt_obj(c, key) is .Some(text) { join_runs(text) } else { "" }
+}
+
+priv fn photo_of(header: std.json.Cursor) -> str {
+    let .Some(photo) = opt_obj(header, "accountPhoto") else { return "" }
+    let .Some(sizes) = opt_obj(photo, "thumbnails") else { return "" }
+    let .Some(first) = (try sizes.index(0)).ok() else { return "" }
+    read_str(first, "url")
+}
+
+pub fn parse_profile(raw: [u8]) -> Option<core.Profile> {
+    let .Some(header) = profile_header(std.json.Cursor.new(raw)) else { return .None }
+    let name = runs_of(header, "accountName")
+    if name.is_empty() { return .None }
+    .Some(core.Profile { name, handle: runs_of(header, "channelHandle"), photo_url: photo_of(header) })
+}

@@ -1,0 +1,8 @@
+/out/
+/target/
+/.blood/
+*.o
+*.a
+.DS_Store
+__pycache__/
+*.pyc

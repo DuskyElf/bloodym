@@ -1,0 +1,17 @@
+# Architecture
+
+Bloodym is five Blood packages. Both interfaces share the same core, so they behave alike and read the same `~/.config/bloodym`.
+
+- `packages/core` — UI-agnostic state machine, flat `u32`-indexed library, queue/shuffle/repeat, a fuzzy command palette (`Ctrl+K`), and XDG JSON persistence shared by both UIs.
+- `packages/innertube` — Zero-DOM streaming JSON (`std.json.Cursor`) YouTube Music InnerTube client (`WEB_REMIX` for home/search/next/lyrics, `VISIONOS` with a guest visitor id for direct Opus/AAC streams, and `WEB_REMIX` as the signed-in account for the 256 kbps streams of Premium). Each stream must serve its last byte before it plays; otherwise `yt-dlp` resolves it when installed.
+- `packages/audio` — In-process C FFI audio engine over FFmpeg (`libavformat`/`libavcodec`/`libswresample`) with native audio sinks for **Linux** (PipeWire/PulseAudio via `libpulse-simple`) and **macOS** (Apple Silicon native `AudioToolbox` `AudioQueue`), plus a headless null sink for tests.
+- `packages/app` — Retained-frame `pkg/tui` shell with an obsidian/crimson palette (`#0a0708` / `#e0122f`), full-width crimson progress vein, collapsible sidebar, Now Playing / Queue / Lyrics drawer, and non-blocking worker threads.
+- `packages/gui` — Native GPU desktop shell on `pkg/ui` (Vulkan on Linux, Metal on macOS): the YouTube Music home page in the app’s own look (every section and item in YouTube’s order, Speed dial and mood chips included; rows turn by arrows or a sideways swipe), search, playlists, albums, artists, Queue / Lyrics drawer, a full Now Playing view behind the photo in the player bar, command palette. Icons are rasterised from signed distances at the exact pixel size, so they look the same on both platforms. Covers live in a capped in-memory cache, and workers wake the window through a pipe. On macOS the window keeps two frame buffers instead of three, and stops drawing the clock while it is covered or hidden, so the graphics driver gives its memory back. The song, its cover and its position also appear in macOS's own Now Playing controls, where play, pause, next, previous and seek work.
+
+## Account and Premium on macOS
+
+The bottom of the sidebar is the account section. As a guest it says **Guest** and has a **Sign in** button that opens Google's own page in a separate window and keeps the YouTube session in the Keychain. Signing in shows your own YouTube Music home, playlists and likes, and the section then shows your photo, name, handle, number of liked songs and plan, with a button that asks before it signs you out. The app also asks YouTube which formats the account gets for one known song: only Premium is offered the 256 kbps ones (`itag` 141 AAC and 774 Opus). It then shows **Premium** as the plan and requests streams as your account; every other account, and any Premium stream that does not open, uses the guest stream. Premium addresses are locked by YouTube's player script, so `bloodym-unlock` runs that script in macOS's JavaScriptCore with the solver in `assets/solver` (from [yt-dlp/ejs](https://github.com/yt-dlp/ejs), Unlicense/MIT/ISC) and keeps the prepared script in `~/Library/Caches/bloodym/player`. While signed in, Liked Songs is your YouTube Music list and a heart likes or unlikes the song on your account. Hearts given while signed out stay in `library.json` and come back when you sign out.
+
+## Fonts
+
+Fonts are read from `assets/fonts` next to the working directory or the binary's parent. `BLOODYM_FONTS` overrides that.

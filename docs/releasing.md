@@ -1,0 +1,39 @@
+# Releasing
+
+Pushing a tag such as `v0.2.0` runs `.github/workflows/release.yml`. It builds `Bloodym.app` on a GitHub Mac, signs it with a Developer ID, has Apple notarize it, and attaches `Bloodym.dmg`, its checksum and the FFmpeg source code, which its license asks for, to a draft GitHub release. The tag sets the version number.
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Only people who can write to the repository see the draft. Download the image, try it, edit the notes, then publish:
+
+```sh
+gh release edit v0.2.0 --draft=false
+```
+
+## One-time setup
+
+In the GitHub repository, open **Settings → Environments** and create an environment named `release`. Add yourself as a required reviewer and allow only `v*` tags to deploy, so that nobody else can start a signed build. Then add these environment secrets:
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE` | The Developer ID Application certificate with its private key, exported from Keychain Access as a `.p12` file and encoded with `base64 -i certificate.p12` |
+| `MACOS_CERTIFICATE_PASSWORD` | The password chosen for that export |
+| `NOTARY_KEY` | The full text of the App Store Connect API key, `AuthKey_<key id>.p8` |
+| `NOTARY_KEY_ID` | The key ID in that file name |
+| `NOTARY_ISSUER` | The issuer ID shown above the keys in App Store Connect |
+
+Never commit any of these. Pull requests from forks cannot read them.
+
+## On your own Mac
+
+```sh
+CODESIGN_IDENTITY="Developer ID Application" \
+NOTARY_KEY=~/path/to/AuthKey_XXXXXXXXXX.p8 \
+NOTARY_ISSUER=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx \
+scripts/package-macos
+```
+
+Without `NOTARY_KEY` the image is signed but not notarized. Without `CODESIGN_IDENTITY` it is signed for your own Mac only, and other Macs refuse to open it.

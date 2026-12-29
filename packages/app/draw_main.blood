@@ -1,0 +1,94 @@
+namespace bloodym
+
+priv fn search_display(s: core.State) -> (str, tui.Color) {
+    if s.query.is_empty() && !s.search_editing {
+        return ("Press / to search YouTube Music...", c_faint())
+    }
+    let text = if s.search_editing { "${s.query}█" } else { s.query.clone() }
+    (text, c_text())
+}
+
+priv fn draw_search_input(mut v: tui.View<core.Msg>, s: core.State) {
+    if s.page != .Search && !s.search_editing { return }
+    let border_col = if s.search_editing { c_blood() } else { c_border() }
+    let (shown, fg) = search_display(s)
+    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 3 }, background: c_raised(), border: .Rounded, border_color: border_col, padding: tui.Insets { left: 1, right: 1 }, align: .Center }) { mut v =>
+        v.text("⌕ ", tui.TextOptions { foreground: c_blood(), background: c_raised() })
+        v.text_untrusted(shown, tui.TextOptions { foreground: fg, background: c_raised(), width: .Fill })
+        if s.searching { v.text("loading…", tui.TextOptions { foreground: c_bright(), background: c_raised() }) }
+    }
+}
+
+priv fn draw_main_header(mut v: tui.View<core.Msg>, s: core.State, count: u64) {
+    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 2 }, padding: tui.Insets { left: 2, right: 2, top: 1 }, align: .Center }) { mut v =>
+        v.text_untrusted(s.page_title(), tui.TextOptions { foreground: c_text(), bold: true, width: .Fill })
+        let note = if s.home_loading || s.searching { "Loading…" } else { "$count tracks" }
+        v.text(note, tui.TextOptions { foreground: c_faint() })
+    }
+    draw_search_input(mut v, s)
+}
+
+priv fn draw_table_head(mut v: tui.View<core.Msg>) {
+    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 1 }, gap: 1, padding: tui.Insets { left: 2, right: 2 } }) { mut v =>
+        v.text("#", tui.TextOptions { foreground: c_faint(), width: .Fixed { cells: 3 } })
+        v.text("TITLE", tui.TextOptions { foreground: c_faint(), width: .FillWeight { weight: 4 } })
+        v.text("ARTIST", tui.TextOptions { foreground: c_faint(), width: .FillWeight { weight: 3 } })
+        v.text("♥", tui.TextOptions { foreground: c_faint(), width: .Fixed { cells: 2 } })
+        v.text("TIME", tui.TextOptions { foreground: c_faint(), width: .Fixed { cells: 5 }, align: .End })
+    }
+}
+
+priv fn row_window(total: u64, selected: u64, cap: u64) -> (u64, u64) {
+    if total <= cap { return (0, total) }
+    let half = cap / 2
+    let start = if selected > half { selected - half } else { 0 }
+    let clamped = std.num.min(start, total - cap)
+    (clamped, std.num.min(clamped + cap, total))
+}
+
+priv fn row_colors(is_sel: bool, is_play: bool) -> (tui.Color, tui.Color, tui.Color) {
+    let bg = if is_sel { c_selected() } else { c_back() }
+    let title_fg = if is_play { c_bright() } else { c_text() }
+    let num_fg = if is_play || is_sel { c_blood() } else { c_faint() }
+    (bg, title_fg, num_fg)
+}
+
+priv fn draw_track_row(mut v: tui.View<core.Msg>, s: core.State, row_idx: u64, track_idx: u32) {
+    let .Some(t) = s.lib.tracks.get_view(track_idx.to_u64()) else { return }
+    let is_sel = row_idx == s.selected
+    let is_play = s.play.track == .Some(track_idx)
+    let (bg, title_fg, num_fg) = row_colors(is_sel, is_play)
+    let num_txt = if is_play { "${status_glyph(s.play.status)} " } else { "${row_idx + 1}" }
+    let heart = if s.lib.is_liked(track_idx) { "♥" } else { " " }
+    v.row(tui.Box { width: .Fill, height: .Fixed { cells: 1 }, gap: 1, background: bg, padding: tui.Insets { left: 2, right: 2 } }) { mut v =>
+        v.text(num_txt, tui.TextOptions { foreground: num_fg, background: bg, bold: is_play, width: .Fixed { cells: 3 } })
+        v.text_untrusted(t.title, tui.TextOptions { foreground: title_fg, background: bg, bold: is_play || is_sel, width: .FillWeight { weight: 4 } })
+        v.text_untrusted(t.artist, tui.TextOptions { foreground: c_dim(), background: bg, width: .FillWeight { weight: 3 } })
+        v.text(heart, tui.TextOptions { foreground: c_blood(), background: bg, width: .Fixed { cells: 2 } })
+        v.text(core.format_clock(t.duration_ms), tui.TextOptions { foreground: c_faint(), background: bg, width: .Fixed { cells: 5 }, align: .End })
+    }
+}
+
+priv fn draw_empty_hint(mut v: tui.View<core.Msg>, s: core.State) {
+    let msg = if s.searching || s.home_loading { "Fetching from YouTube Music…" } else { "No tracks here yet — press / to search" }
+    v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.text(msg, tui.TextOptions { foreground: c_faint() })
+    }
+}
+
+pub fn draw_main(mut v: tui.View<core.Msg>, s: core.State) {
+    let tracks = s.visible_tracks()
+    let rows_avail = std.num.max(v.height().to_i64() - 10i64, 6i64).to_u64()
+    v.col(tui.Box { width: .Fill, height: .Fill, background: c_back() }) { mut v =>
+        draw_main_header(mut v, s, tracks.len())
+        if tracks.is_empty() {
+            draw_empty_hint(mut v, s)
+            return
+        }
+        draw_table_head(mut v)
+        let (first, end) = row_window(tracks.len(), s.selected, rows_avail)
+        for i in first..end {
+            draw_track_row(mut v, s, i, tracks[i])
+        }
+    }
+}

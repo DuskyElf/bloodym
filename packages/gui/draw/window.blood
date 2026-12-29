@@ -1,0 +1,88 @@
+namespace gui
+
+priv const AIM: motion.Token = motion.Token { enter: motion.Spring { duration: 0.02, bounce: 0.0 }, exit: motion.Spring { duration: 0.02, bounce: 0.0 } }
+
+pub fn draw(mut v: ui.View<Msg>, look: Covers, s: State) {
+    let _ = v.width()
+    look.drawn()
+    let _ = v.spring("aim", (s.shifts % 2).to_f32(), AIM)
+    let risen = v.spring("stage", if s.staged() { 1.0 } else { 0.0 }, motion.SETTLE)
+    v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)) }) }) { v =>
+        if risen < 1.0 { draw_room(mut v, look, s) }
+        if risen > 0.0 { draw_stage(mut v, look, s, risen) }
+        v.col("low", ui.Box { h: .Fill, justify: .End }) { v => draw_bar(mut v, look, s) }
+        if s.core.palette is .Some(p) { draw_palette(mut v, look, s, p) }
+        draw_toast(mut v, s)
+        bind_keys(mut v, s)
+    }
+}
+
+priv fn draw_room(mut v: ui.View<Msg>, look: Covers, s: State) {
+    v.col("all", ui.Box { h: .Fill }) { v =>
+        v.row("up", fill_v(s.main_h())) { v => draw_upper(mut v, look, s) }
+    }
+    draw_edge(mut v, s)
+    draw_grip(mut v, look, s)
+    draw_side_tip(mut v, s)
+}
+
+priv fn draw_upper(mut v: ui.View<Msg>, look: Covers, s: State) {
+    let all = stamp([s.stirs, look.rev, bits(s.w), bits(s.h), bits(s.scale), bits(s.side_w())])
+    if v.begin_memo("side", stamp([all, 1, bits(s.side_off)])) is .Some(g) {
+        draw_side(mut v, look, s)
+        v.end_memo(move g)
+    }
+    if !s.right_alone() { draw_main(mut v, look, s) }
+    if v.begin_memo("right", stamp([all, 2, bits(s.right_off), s.words.verse, bits(s.words.at), bits(s.words.off)])) is .Some(g) {
+        draw_right(mut v, look, s)
+        v.end_memo(move g)
+    }
+}
+
+priv fn ch(c: u8) -> ui.KeyIn { .Char { ch: c.to_u32() } }
+
+priv fn chords() -> Vec<(ui.KeyIn, Msg)> {
+    [
+        (ch('k'), .OpenPalette),
+        (ch('l'), .FocusAsk),
+        (ch('q'), .Core(.Quit)),
+        (ch('['), .Back),
+        (ch(']'), .Ahead),
+        (ch('1'), .Go(.Home)),
+        (ch('2'), .Go(.Liked)),
+        (.Left, .Core(.Prev)),
+        (.Right, .Core(.Next)),
+        (.Up, .Core(.VolumeBy(5))),
+        (.Down, .Core(.VolumeBy(-5))),
+    ]
+}
+
+priv fn plain_keys(s: State) -> Vec<(ui.KeyIn, Msg)> {
+    [
+        (.Space, .Core(.TogglePlay)),
+        (.Left, .Core(.SeekBy(-5))),
+        (.Right, .Core(.SeekBy(5))),
+        (.Up, .Move(-1)),
+        (.Down, .Move(1)),
+        (.Enter, .Enter),
+        (ch('/'), .FocusAsk),
+        (ch('n'), .Core(.Next)),
+        (ch('p'), .Core(.Prev)),
+        (ch('s'), .Core(.ToggleShuffle)),
+        (ch('r'), .Core(.CycleRepeat)),
+        (ch('m'), .Core(.ToggleMute)),
+        (ch('f'), .Core(.ToggleLikeNow)),
+        (ch('b'), .Core(.ToggleSidebar)),
+        (ch('i'), .Stage),
+        (ch('l'), s.words_press()),
+        (ch('q'), s.list_press()),
+    ]
+}
+
+priv fn bind_keys(mut v: ui.View<Msg>, s: State) {
+    v.key(.Escape, ui.Mods {}, .Escape)
+    let mods = if on_mac() { ui.Mods { cmd: true } } else { ui.Mods { ctrl: true } }
+    for (key, msg) in chords() { v.key(key, mods, msg.clone()) }
+    if s.core.palette is .Some(_) { return }
+    for (key, msg) in plain_keys(s) { v.key(key, ui.Mods {}, msg.clone()) }
+}

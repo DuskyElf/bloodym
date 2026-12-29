@@ -1,0 +1,131 @@
+namespace gui
+
+fn draw_drop(mut v: ui.View<Msg>, look: Covers, key: str, size: f32) {
+    let side = std.f32.round(size * look.scale)
+    let id = look.sign("drop", BLOOD, side.to_u32())
+    v.col(key, ui.Box { w: px(size), h: px(size) }) { v =>
+        v.decorative()
+        if !id.is_none() { v.image("i", ui.Size { w: side / look.scale, h: side / look.scale }, id) }
+    }
+}
+
+priv fn draw_brand(mut v: ui.View<Msg>, look: Covers, open: f32) {
+    v.spacer("strip", .Fill, px(strip_h()))
+    v.row("brand", ui.Box { h: px(BRAND_H), gap: 9.0, align: .Center, pad: pad(21.0, 0.0, 12.0, 8.0) }) { v =>
+        draw_drop(mut v, look, "drop", 34.0)
+        words(mut v, "name", open) { v => line(mut v, "n", "Bloodym", .Fill, type_of(27.0, TITLES, 0xffffff)) }
+    }
+}
+
+priv fn words(mut v: ui.View<Msg>, key: str, open: f32, body: (mut ui.View<Msg>) -> ()) {
+    if open <= 0.0 { return }
+    v.col(key, ui.Box { gap: 0.0, style: v.style(ui.Style { opacity: open }) }) { v => body(mut v) }
+}
+
+struct Way { key: str, name: str, label: str, on: bool, to: core.Page }
+
+priv fn choice(on: bool) -> ui.Style {
+    let (rest, over) = if on { (0.1f32, 0.12f32) } else { (0.0f32, 0.06f32) }
+    ui.Style { radius: 8.0, bg: .Some(white(rest)), hover_bg: .Some(white(over)) }
+}
+
+priv fn draw_nav(mut v: ui.View<Msg>, look: Covers, way: Way, open: f32) {
+    let mark = if way.on { BLOOD } else { DIM }
+    v.row(way.key, ui.Box { h: px(40.0), gap: 12.0, align: .Center, pad: pad(17.0, 0.0, 8.0, 0.0), style: v.style(choice(way.on)) }) { v =>
+        v.on_click(.Go(way.to))
+        v.describe(0, way.label)
+        sign(mut v, look, "i", way.name, 22.0, 21.0, mark)
+        words(mut v, "w", open) { v =>
+            line(mut v, "t", way.label, .Fill, if way.on { type_of(16.0, HALF, TEXT) } else { type_of(16.0, REGULAR, 0xd3c9cb) })
+        }
+    }
+}
+
+fn ways(s: State) -> Vec<Way> {
+    let page = s.core.page
+    [
+        Way { key: "home", name: "home", label: "Home", on: page == .Home, to: .Home },
+        Way { key: "liked", name: if page == .Liked { "heart" } else { "hollow" }, label: "Liked Songs", on: page == .Liked, to: .Liked },
+    ]
+}
+
+priv fn draw_shelf_head(mut v: ui.View<Msg>, open: f32) {
+    v.row("title", ui.Box { h: px(SHELF_H), align: .Center, pad: pad(21.0, 0.0, 12.0, 0.0) }) { v =>
+        words(mut v, "w", open) { v => line(mut v, "t", "Your library", .Fill, type_of(14.0, HALF, FAINT)) }
+    }
+}
+
+fn draw_side(mut v: ui.View<Msg>, look: Covers, s: State) {
+    let open = s.side_open()
+    let things = s.library_things()
+    let first = std.num.min((s.side_off / SIDE_ROW).to_u64(), things.len())
+    let end = std.num.min(first + (s.side_view() / SIDE_ROW).to_u64() + 2, things.len())
+    v.col("side", ui.Box { w: px(s.side_w()), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(SIDE)), clip_children: true }) }) { v =>
+        draw_brand(mut v, look, open)
+        v.col("nav", ui.Box { h: px(NAV_H), gap: 2.0, pad: ui.Insets.xy(10.0, 0.0) }) { v =>
+            for way in ways(s) { draw_nav(mut v, look, way, open) }
+        }
+        draw_shelf_head(mut v, open)
+        let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * SIDE_ROW - s.side_off, sticky: .None, count: things.len() }
+        v.list("lists", ui.Box { h: .Fill }, at) { v =>
+            for i in first..end { draw_side_row(mut v, look, s, i, things[i], open) }
+        }
+        draw_account(mut v, look, s, open)
+        rolls(mut v) { dy => .SideScroll(dy) }
+    }
+}
+
+priv fn draw_side_row(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, x: Thing, open: f32) {
+    let here = s.page_key() == x.key
+    v.row_ix(i, ui.Box { h: px(SIDE_ROW), pad: ui.Insets.xy(10.0, 1.0) }) { v =>
+        v.row("in", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: pad(6.0, 0.0, 8.0, 0.0), style: v.style(choice(here)) }) { v =>
+            v.on_click(x.open.clone())
+            v.describe(0, x.title)
+            v.stack("art", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
+                cover(mut v, look, "c", x.cover, x.title, 44.0, 7.0)
+                if x.lit && open <= 0.0 { draw_lit(mut v) }
+            }
+            words(mut v, "w", open) { v => draw_side_words(mut v, look, x, here, x.lit && s.sounding()) }
+        }
+    }
+}
+
+priv fn draw_lit(mut v: ui.View<Msg>) {
+    v.rect("lit", ui.Box { h: .Fill, style: v.style(ui.Style { radius: 7.0, border_w: 2.0, border: .Some(ink(BLOOD)) }) })
+}
+
+priv fn draw_side_words(mut v: ui.View<Msg>, look: Covers, x: Thing, here: bool, live: bool) {
+    v.row("r", ui.Box { gap: 8.0, align: .Center }) { v =>
+        v.col("w", ui.Box { gap: 0.0 }) { v =>
+            line(mut v, "n", x.title, .Fill, type_of(15.5, if here { HALF } else { REGULAR }, x.name_ink()))
+            line(mut v, "b", x.note, .Fill, type_of(13.5, REGULAR, DIM))
+        }
+        if live { sign(mut v, look, "p", "loud", 20.0, 17.0, BLOOD) }
+    }
+}
+
+fn side_id() -> ui.Id { ui.key("window").child("all").child("up").child("side") }
+
+priv fn find_tip(mut v: ui.View<Msg>, s: State) -> Option<(str, f32)> {
+    let top = strip_h() + BRAND_H
+    let list = ways(s)
+    for i in 0..list.len() {
+        if v.hover_within(side_id().child("nav").child(list[i].key)) { return .Some((list[i].label.clone(), top + i.to_f32() * 42.0 + 20.0)) }
+    }
+    if v.hover_within(side_id().child("account").child("me")) { return .Some((account_tip(s), s.main_h() - s.account_h() * 0.5)) }
+    let things = s.library_things()
+    let first = (s.side_off / SIDE_ROW).to_u64()
+    for i in first..std.num.min(first + 24, things.len()) {
+        if v.hover_within(side_id().child("lists").index(i)) { return .Some((things[i].title.clone(), s.side_top() + (i.to_f32() + 0.5) * SIDE_ROW - s.side_off)) }
+    }
+    .None
+}
+
+fn draw_side_tip(mut v: ui.View<Msg>, s: State) {
+    if s.side_open() > 0.0 || s.flow.side_x > 0.0 { return }
+    let .Some((label, y)) = find_tip(mut v, s) else { return }
+    let w = std.f32.min(v.measure_text(label, ui.Font.sized(14.0, MEDIUM)) + 28.0, 300.0)
+    float(mut v, "tip", s.side_w() + 6.0, y - 17.0, w, 34.0) { v =>
+        v.row("r", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(13.0, 0.0) }) { v => line(mut v, "t", label, .Fill, type_of(14.0, MEDIUM, TEXT)) }
+    }
+}

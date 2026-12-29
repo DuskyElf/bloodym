@@ -1,0 +1,35 @@
+namespace gui
+
+pub struct HomeDesk {
+    pub account: innertube.Account = innertube.Account {}
+    pub dir: str = ""
+    mood: str = ""
+    next: str = ""
+}
+
+pub fn HomeDesk.resting(d: HomeDesk) -> bool { d.next.is_empty() }
+
+pub fn home_from_fixture(dir: str) -> innertube.HomePage needs { std.sys.Fs } {
+    let .Some(raw) = (try std.sys.Fs.read("$dir/home_own.json")).ok() else { return innertube.HomePage {} }
+    innertube.parse_home(raw.view_of())
+}
+
+priv fn HomeDesk.fetch(d: HomeDesk) -> Option<innertube.HomePage> needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    if !d.dir.is_empty() { return .Some(home_from_fixture(d.dir)) }
+    (try innertube.fetch_home(d.account, d.mood)).ok()
+}
+
+pub fn HomeDesk.open(mut d: HomeDesk, mood: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    d.mood = mood.clone()
+    d.next = ""
+    let .Some(page) = d.fetch() else { return [.NetworkError { detail: "Home feed unavailable" }] }
+    d.next = page.next.clone()
+    [.HomeLoaded { mood: mood.clone(), moods: page.moods.clone(), shelves: page.shelves.clone() }]
+}
+
+pub fn HomeDesk.turn_page(mut d: HomeDesk) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+    let page = (try innertube.fetch_more_home(d.account, d.next)).ok() ?? innertube.HomePage {}
+    d.next = page.next.clone()
+    if page.shelves.is_empty() { return [] }
+    [.HomeMore { mood: d.mood.clone(), shelves: page.shelves.clone() }]
+}

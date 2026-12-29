@@ -1,0 +1,80 @@
+namespace core
+
+pub const MAX_STREAM_CACHE: u64 = 32
+priv const REFRESH_EARLY_S: u64 = 30
+
+@derive(Eq)
+pub struct CachedStream {
+    pub info: StreamInfo
+    stored_s: u64
+}
+
+priv fn CachedStream.fresh(entry: CachedStream, now: u64) -> bool {
+    let ttl = entry.info.expires_at_s
+    if now < entry.stored_s || ttl <= REFRESH_EARLY_S { return false }
+    now - entry.stored_s < ttl - REFRESH_EARLY_S
+}
+
+priv fn State.first_upcoming(s: State) -> str {
+    let up = s.queue.upcoming(1)
+    if up.is_empty() { return "" }
+    let .Some(t) = s.lib.tracks.get_view(up[0].to_u64()) else { return "" }
+    t.id.clone()
+}
+
+priv fn State.next_id(s: State) -> str {
+    let current = s.now_id()
+    for idx in s.queue.upcoming(2) {
+        let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { continue }
+        if !t.id.is_empty() && t.id != current && !s.kept_fresh(t.id) { return t.id.clone() }
+    }
+    ""
+}
+
+priv fn State.evict_id(s: State) -> str {
+    let current = s.now_id()
+    let next = s.first_upcoming()
+    for id in s.stream_cache.keys_view() {
+        if id != current && id != next { return id.clone() }
+    }
+    ""
+}
+
+pub fn State.cache_stream(mut s: State, video_id: str, move info: StreamInfo) {
+    let _ = s.stream_cache.shift_remove(video_id)
+    if s.stream_cache.len() >= MAX_STREAM_CACHE {
+        let oldest = s.evict_id()
+        let _ = s.stream_cache.shift_remove(oldest)
+    }
+    s.stream_cache.insert(video_id.clone(), CachedStream { info, stored_s: s.wall_s })
+}
+
+fn State.use_stream(mut s: State, id: str) -> Option<StreamInfo> {
+    let .Some(entry) = s.stream_cache.shift_remove(id) else { return .None }
+    if !entry.fresh(s.wall_s) { return .None }
+    let info = entry.info.clone()
+    s.stream_cache.insert(id.clone(), move entry)
+    .Some(move info)
+}
+
+priv fn State.kept_fresh(s: State, id: str) -> bool {
+    if s.stream_cache.get_view(id) is .Some(entry) { entry.fresh(s.wall_s) } else { false }
+}
+
+priv fn State.may_look_ahead(s: State) -> bool {
+    let current = s.now_id()
+    !current.is_empty() && s.prefetch_id != current && s.queue.repeat != .One
+}
+
+pub fn prefetch_upcoming(mut s: State) {
+    if !s.may_look_ahead() { return }
+    let next = s.next_id()
+    if next.is_empty() || next == s.now_id() || next == s.prefetch_id || s.kept_fresh(next) { return }
+    s.prefetch_id = next.clone()
+    s.asks.push(.Prefetch { video_id: next })
+}
+
+fn drop_stream(mut s: State) {
+    s.prefetch_id = ""
+    s.asks.push(.DropStream)
+}

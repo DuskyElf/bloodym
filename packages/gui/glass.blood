@@ -1,0 +1,6 @@
+namespace gui
+
+pub shareable extern service Glass {
+    fn settle() = "bym_glass_settle"
+    fn seen() -> i32 = "bym_glass_seen"
+}

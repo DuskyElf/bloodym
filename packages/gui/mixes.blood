@@ -1,0 +1,66 @@
+namespace gui
+
+priv const MIX_CACHE_CAP: u64 = 16
+
+pub struct MixDesk {
+    pub account: innertube.Account = innertube.Account {}
+    pub dir: str = ""
+    id: str = ""
+    next: str = ""
+    cached: Map<str, innertube.SongPage> = Map.new()
+}
+
+pub fn MixDesk.resting(d: MixDesk) -> bool { d.next.is_empty() }
+
+pub fn MixDesk.seat(mut d: MixDesk, account: innertube.Account) {
+    if d.account == account { return }
+    d.account = account.clone()
+    d.cached = Map.new()
+    d.id = ""
+    d.next = ""
+}
+
+priv fn MixDesk.remember(mut d: MixDesk, id: str, move page: innertube.SongPage) {
+    let _ = d.cached.shift_remove(id)
+    if d.cached.len() >= MIX_CACHE_CAP {
+        let oldest = ""
+        for k in d.cached.keys_view() {
+            oldest = k.clone()
+            break
+        }
+        let _ = d.cached.shift_remove(oldest)
+    }
+    d.cached.insert(id.clone(), move page)
+}
+
+priv fn MixDesk.append_cache(mut d: MixDesk, more: innertube.SongPage) {
+    let .Some(kept) = d.cached.shift_remove(d.id) else { return }
+    for t in more.tracks { kept.tracks.push(t.clone()) }
+    kept.next = more.next.clone()
+    d.cached.insert(d.id.clone(), move kept)
+}
+
+pub fn MixDesk.open(mut d: MixDesk, id: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    d.id = id.clone()
+    d.next = ""
+    let kept = mix_from_fixture(d.dir)
+    if !kept.is_empty() { return [.MixLoaded { id: id.clone(), tracks: kept }] }
+    if d.cached.get_view(id) is .Some(hit) {
+        d.next = hit.next.clone()
+        return [.MixLoaded { id: id.clone(), tracks: hit.tracks.clone() }]
+    }
+    let .Some(page) = (try innertube.fetch_mix(d.account, id)).ok() else {
+        return [.MixLoaded { id: id.clone(), tracks: [] }, .NetworkError { detail: "This playlist would not open. Check your connection" }]
+    }
+    d.next = page.next.clone()
+    let tracks = page.tracks.clone()
+    d.remember(id, move page)
+    [.MixLoaded { id: id.clone(), tracks }]
+}
+
+pub fn MixDesk.turn_page(mut d: MixDesk) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+    let page = (try innertube.fetch_more_songs(d.account, d.next)).ok() ?? innertube.SongPage {}
+    d.next = page.next.clone()
+    d.append_cache(page)
+    if page.tracks.is_empty() { [] } else { [.MixMore { id: d.id.clone(), tracks: page.tracks.clone() }] }
+}

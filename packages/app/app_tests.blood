@@ -1,0 +1,75 @@
+namespace bloodym
+
+test "renders layout, vein bar, and palette" {
+    provide { std.sys.Host } {
+        let s = seed_demo_state("fixtures")
+        core.on(mut s, .ActivateSelected)
+        core.on(mut s, .AudioTick { take: s.play.take, status: .Playing, pos_ms: 60_000, dur_ms: 430_000 })
+        let app = tui.TestApp.new<core.Msg>(120, 36)
+        let _ = app.draw { mut v => draw_app(s, mut v) }
+        assert app.contains("Bloodym")
+        assert app.contains("Paper Lanterns")
+        assert app.contains("QUEUE")
+        assert app.contains("1:00 / 7:10")
+        core.on(mut s, .OpenPalette)
+        core.on(mut s, .PaletteInput("paper"))
+        let _ = app.draw { mut v => draw_app(s, mut v) }
+        assert app.contains("⌘K")
+    }
+}
+
+test "renders cleanly on narrow terminal without drawer" {
+    provide { std.sys.Host } {
+        let s = seed_demo_state("fixtures")
+        let app = tui.TestApp.new<core.Msg>(80, 24)
+        let _ = app.draw { mut v => draw_app(s, mut v) }
+        assert app.contains("Bloodym")
+        assert app.contains("Paper Lanterns")
+    }
+}
+
+test "keyboard shortcuts map to core messages" {
+    let s = core.State {}
+    let ev_down = terminal.Event.Key { code: 'j', mods: 0, kind: terminal.KEY_PRESS, key: 'j' }
+    assert map_event(s, ev_down) == .Some(.MoveSelection(1))
+    let ev_pal = terminal.Event.Key { code: 'k', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS, key: 'k' }
+    assert map_event(s, ev_pal) == .Some(.OpenPalette)
+    core.on(mut s, .OpenSearch)
+    let ev_a = terminal.Event.Key { code: 'a', mods: 0, kind: terminal.KEY_PRESS, key: 'a' }
+    assert map_event(s, ev_a) == .Some(.SearchInput("a"))
+}
+
+test "full headless replay exercises innertube, core, tui, and ffmpeg" {
+    provide { std.sys.Host, audio.Native } {
+        let rep = run_replay("fixtures")
+        assert rep.tracks_loaded >= 6
+        assert rep.search_hits == 6
+        assert rep.lyrics_len > 100
+        assert rep.rendered_bytes > 500
+        assert rep.frames_decoded >= 4800
+        assert rep.stream_is_opus
+    }
+}
+
+test "songs to play and songs ahead go to their own lanes, and the rest to the library" {
+    provide { std.sys.Host, std.tasks.PoolTasks, innertube.JscUnlock } {
+        provide { http.Client.Stub(.empty()) } {
+            let format = "{\"url\":\"https://media.example.invalid/play?clen=5000\",\"mimeType\":\"audio/webm\",\"bitrate\":1000}"
+            http.ClientStubCtrl.on_post("/youtubei/v1/visitor_id", 200, "{\"responseContext\":{\"visitorData\":\"g1\"}}")
+            http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, "{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"adaptiveFormats\":[$format]}}")
+            http.ClientStubCtrl.on_get("/play", 206, "ab")
+            let asks = std.sync.Channel.unbounded<core.Ask>()
+            defer std.sync.Channel.release(move asks)
+            let orders = std.sync.Channel.unbounded<core.Order>()
+            defer std.sync.Channel.release(move orders)
+            let lanes = innertube.StreamLanes.new()
+            defer innertube.StreamLanes.release(move lanes)
+            let s = core.State { asks: [.ResolveAndPlay { track_idx: 1, video_id: "p1" }, .Prefetch { video_id: "p2" }, .FetchNext { video_id: "p1" }] }
+            flush_effects(mut s, asks, lanes, orders)
+            let desk = innertube.Desk {}
+            assert (lanes.now.next(mut desk) ?? [])[0] is .StreamResolved { track_idx: 1, .. }
+            assert (lanes.ahead.next(mut desk) ?? [])[0] is .StreamResolved { video_id: "p2", .. }
+            assert asks.len() == 1
+        }
+    }
+}
