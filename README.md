@@ -2,6 +2,10 @@
 
 **YouTube Music without the browser.** A fast native player for Mac and Linux, with a desktop window, a terminal interface and its own audio engine.
 
+[![Watch the Bloodym launch video](docs/images/video.jpg)](https://github.com/gusquadri/bloodym/releases/download/v1.0.0/bloodym-launch.mp4)
+
+[Watch the launch video](https://github.com/gusquadri/bloodym/releases/download/v1.0.0/bloodym-launch.mp4): 44 seconds, with sound.
+
 ![Bloodym's home page](docs/images/home.png)
 
 - **Fast.** The app opens and draws its home page in about 0.1 seconds, and a skip silences the old song at once.
