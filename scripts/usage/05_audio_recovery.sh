@@ -9,7 +9,11 @@ build() { clang -std=c17 -Wall -Wextra -pthread -Ipackages/audio/c "$@"; }
 
 build scripts/engine_test.c packages/audio/c/chunk_io.c \
   $(pkg-config --cflags --libs libavformat libavcodec libavutil libswresample) -o "$dir/engine_test"
-build scripts/sink_linux_test.c -o "$dir/sink_linux_test"
+if [ "$(uname)" = Darwin ]; then
+  build -Iscripts/fakes scripts/sink_linux_test.c -o "$dir/sink_linux_test"
+else
+  build scripts/sink_linux_test.c -o "$dir/sink_linux_test"
+fi
 build -Iscripts/fakes scripts/sink_macos_test.c -o "$dir/sink_macos_test"
 for name in engine_test sink_linux_test sink_macos_test; do
   timeout 30 "$dir/$name" "$dir" || { echo "$name failed"; exit 1; }

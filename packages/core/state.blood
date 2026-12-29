@@ -23,12 +23,21 @@ pub enum Order {
 }
 
 @derive(Eq)
+pub struct Rating {
+    pub confirmed: bool
+    pub waiting: u64 = 0
+}
+
+@derive(Eq)
 pub struct Library {
     pub tracks: Vec<Track> = []
     pub by_id: Map<str, u32> = Map.new()
     pub liked: Vec<u32> = []
     pub kept: Vec<u32> = []
     pub likes: Likes = .Local
+    pub edits: Map<str, bool> = Map.new()
+    pub unsaved: bool = false
+    pub ratings: Map<str, Rating> = Map.new()
     pub playlists: Vec<Playlist> = []
     pub shelves: Vec<Shelf> = []
     pub moods: Vec<Mood> = []

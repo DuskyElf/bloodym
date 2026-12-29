@@ -176,15 +176,31 @@ pub fn Queue.append_radio(mut q: Queue, ids: Vec<u32>) {
     }
 }
 
+priv fn Queue.claim(mut q: Queue, id: u32, mut radio: Vec<u64>) -> Option<u64> {
+    for i in 0..radio.len() {
+        let pos = radio[i]
+        if q.items[pos] != id { continue }
+        radio = [p for p in radio if p != pos]
+        return .Some(pos)
+    }
+    if q.items.contains(id) { return .None }
+    q.items.push(id)
+    .Some(q.items.len() - 1)
+}
+
+priv fn Queue.radio_start(q: Queue) -> u64 {
+    std.num.max(q.order.len() - std.num.min(q.radio, q.order.len()), q.cursor + 1)
+}
+
 pub fn Queue.extend(mut q: Queue, ids: Vec<u32>) {
     if !q.active { return }
-    let at = std.num.max(q.order.len() - std.num.min(q.radio, q.order.len()), q.cursor + 1)
-    let order: Vec<u64> = [q.order[i] for i in 0..at]
+    let at = q.radio_start()
+    let order = q.order.slice(0, at)
+    let radio = q.order.slice(at, q.order.len())
     for id in ids {
-        if q.items.contains(id) { continue }
-        order.push(q.items.len())
-        q.items.push(id)
+        if q.claim(id, mut radio) is .Some(pos) { order.push(pos) }
     }
-    for i in at..q.order.len() { order.push(q.order[i]) }
+    q.radio = radio.len()
+    for pos in radio { order.push(pos) }
     q.order = move order
 }

@@ -101,7 +101,7 @@ test "a restored home song resumes even when its duration arrives with the strea
         let id = before.lib.intern(core.Track { id: "home" })
         core.on(mut before, .PlayTrack(id))
         before.play.pos_ms = 45_000
-        before.save_dir("/cfg")
+        before.save_dir("/cfg")?
         let s = State { core: core.State.load_dir("/cfg") }
         on(mut s, .Core(.TogglePlay), mut ui.Cmds.new<Msg>())
         let info = core.StreamInfo { url: "https://example.invalid/home", duration_ms: 180_000 }
@@ -204,6 +204,23 @@ test "a card that is asked to play waits for its songs" {
         assert(s.core.queue.items.len() == 14)
         assert(s.pending.is_empty())
     }
+}
+
+test "a playlist asked to play still plays when a search is asked before it loads" {
+    let s = State {}
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut s, .Press { spot: "a", play: .Card(core.Card { id: "OLD" }) }, mut cmds)
+    on(mut s, .Press { spot: "b", play: .Card(core.Card { id: "PL1" }) }, mut cmds)
+    for text in ["mo", "moon"] {
+        on(mut s, .Ask(text.clone()), mut cmds)
+        on(mut s, .AskNow, mut cmds)
+    }
+    let jobs = pick_fast(mut MixDesk {}, std.mem.replace(mut s.errands, []))
+    assert jobs == [Errand.Mix { id: "OLD" }, Errand.Mix { id: "PL1" }, Errand.Core(.Search { query: "moon" })]
+    hear(mut s, .MixLoaded { id: "OLD", tracks: [core.Track { id: "old" }] })
+    assert s.pending == "PL1" && s.from.is_empty()
+    hear(mut s, .MixLoaded { id: "PL1", tracks: [core.Track { id: "song" }] })
+    assert s.pending.is_empty() && s.from == "PL1" && s.core.now_id() == "song"
 }
 
 test "only what shows of a page is made" {

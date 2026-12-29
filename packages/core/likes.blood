@@ -29,6 +29,7 @@ priv fn on_account(mut s: State, account: Account) {
         load_likes(mut s)
     } else if account == .Out && s.lib.likes != .Local {
         s.lib.liked = std.mem.replace(mut s.lib.kept, [])
+        s.lib.ratings = Map.new()
         s.lib.likes = .Local
     }
     s.clamp_selection()
@@ -85,10 +86,13 @@ priv fn on_fresh(mut s: State, move tracks: Vec<Track>) {
 
 priv fn on_saved(mut s: State, video_id: str, liked: bool, ok: bool) {
     let .Some(idx) = s.lib.by_id.lookup(video_id) else { return }
-    if s.lib.likes == .Local { return }
-    s.lib.set_like(idx, liked == ok)
+    let .Some(rating) = s.lib.ratings.remove(video_id) else { return }
+    rating.waiting -= 1
+    if ok { rating.confirmed = liked }
+    if rating.waiting > 0 { return s.lib.ratings.insert(video_id.clone(), move rating) }
+    s.lib.set_like(idx, rating.confirmed)
     if s.page == .Liked { s.clamp_selection() }
-    if !ok { s.toast = "YouTube Music did not save that. Try again" }
+    if rating.confirmed != liked { s.toast = "YouTube Music did not save that. Try again" }
 }
 
 priv fn on_failed(mut s: State) {
@@ -111,7 +115,19 @@ priv fn Library.add_like(mut lib: Library, idx: u32) {
 pub fn Library.set_like(mut lib: Library, idx: u32, on: bool) {
     if lib.is_liked(idx) == on { return }
     if on { lib.add_like(idx) } else { lib.liked = [x for x in lib.liked if x != idx] }
+    if lib.likes == .Local { lib.note_edit(idx, on) }
     lib.rev += 1
+}
+
+priv fn Library.note_edit(mut lib: Library, idx: u32, on: bool) {
+    lib.edits.insert(lib.tracks[idx.to_u64()].id.clone(), on)
+    lib.unsaved = true
+}
+
+priv fn Library.expect_rating(mut lib: Library, video_id: str, liked: bool) {
+    let rating = lib.ratings.remove(video_id) ?? Rating { confirmed: !liked }
+    rating.waiting += 1
+    lib.ratings.insert(video_id.clone(), move rating)
 }
 
 pub fn Library.toggle_like(mut lib: Library, idx: u32) -> bool {
@@ -133,6 +149,7 @@ pub fn press_like(mut s: State, idx: u32) {
         s.toast = if liked { "Added to Liked Songs" } else { "Removed from Liked Songs" }
     } else {
         s.toast = if liked { "Liked on YouTube Music" } else { "Like removed on YouTube Music" }
+        s.lib.expect_rating(video_id, liked)
         s.asks.push(.Rate { video_id, liked })
     }
 }

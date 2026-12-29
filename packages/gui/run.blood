@@ -132,10 +132,13 @@ priv fn Lines.pump(l: Lines, mut s: State, mut cmds: ui.Cmds<Msg>) needs { NowCe
     s.carry_on(mut cmds)
 }
 
-priv fn Lines.turn(l: Lines, mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { NowCenter, std.os.Libc, std.sys.Clock } {
+priv fn Lines.turn(l: Lines, mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, save: str) needs { NowCenter, std.os.Libc, std.sys.Clock, std.sys.Fs } {
     s.now_ns = std.sys.Clock.now()
     s.core.wall_s = std.time.wall_ns().to_u64() / 1_000_000_000
     if msg is .Pump { l.pump(mut s, mut cmds) } else { on(mut s, move msg, mut cmds) }
+    let was = s.core.toast.clone()
+    s.core.keep_likes(save)
+    settle_toast(mut s, was, mut cmds)
     l.pass(mut s)
     l.publish(mut s)
 }
@@ -226,13 +229,13 @@ priv fn sync_window(mut r: ui.app.Runner<ui.app.Main, Msg>, l: Lines, mut look: 
     if changed { r.invalidate(ui.app.MAIN) }
 }
 
-priv fn window_loop(mut s: State, l: Lines, fonts: str) -> u8 needs { ui.WindowHost, Glass, NowCenter, std.os.Libc, std.sys.Clock } {
+priv fn window_loop(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.WindowHost, Glass, NowCenter, std.os.Libc, std.sys.Clock, std.sys.Fs } {
     Glass.settle()
     s.deck.live = NowCenter.open(l.wake.write) != 0
     defer NowCenter.close()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
-    install_fonts(mut r, fonts)
+    install_fonts(mut r, launch.fonts)
     let look = Covers.new(1.0)
     defer look.close()
     let dressed = false
@@ -248,7 +251,7 @@ priv fn window_loop(mut s: State, l: Lines, fonts: str) -> u8 needs { ui.WindowH
                 sh.fd(l.wake.read, .Pump)
             },
             { _id, s, mut v => draw(mut v, look, s) },
-            { mut s, move m, mut c => l.turn(mut s, move m, mut c) },
+            { mut s, move m, mut c => l.turn(mut s, move m, mut c, launch.save) },
         )
         if !more { break }
         if r.is_open(ui.app.MAIN) { sync_window(mut r, l, mut look, s, mut dressed) }
@@ -268,9 +271,9 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
         let upkeep = fork { update_worker(launch.updater, l) }
         let words = fork { words_worker(l.words, l.lyric_ids, l.inbox, l.wake) }
         let sound = fork { audio_worker(launch.silent, l.orders, l.inbox, l.wake) }
-        status = window_loop(mut s, l, launch.fonts)
+        status = window_loop(mut s, l, launch)
         l.hang_up()
-        if !launch.save.is_empty() { s.core.save_dir(launch.save) }
+        status = s.core.save_on_quit(launch.save, status)
         let _ = sound.join()
         std.os.exit(status)
         let _ = library.join()

@@ -135,13 +135,18 @@ pub fn words_worker(words: std.sync.Channel<Errand>, lyric_ids: std.sync.Shared<
     }
 }
 
-priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Errand>) -> Option<Errand> {
-    let picked: Option<Errand> = .None
+priv fn Errand.replaces(e: Errand, old: Errand) -> bool {
+    e == old || (e is .Core(.Search { .. }) && old is .Core(.Search { .. }))
+}
+
+priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Errand>) -> Vec<Errand> {
+    let picked: Vec<Errand> = []
     for errand in move waiting {
         if errand is .Session { cookie } {
             mixes.seat(innertube.Account.from_cookie(cookie))
         } else {
-            picked = .Some(move errand)
+            picked = [old.clone() for old in picked if !errand.replaces(old)]
+            picked.push(move errand)
         }
     }
     picked
@@ -160,7 +165,7 @@ priv fn run_fast(mut mixes: MixDesk, errand: Errand, inbox: std.sync.Channel<cor
 priv fn flush_fast(mut mixes: MixDesk, move first: Errand, fast: std.sync.Channel<Errand>, inbox: std.sync.Channel<core.Msg>, wake: Wake) needs { http.Client, std.sys.Clock, std.sys.Fs, std.os.Libc } {
     let waiting: Vec<Errand> = [move first]
     let _ = fast.drain(mut waiting)
-    if pick_fast(mut mixes, move waiting) is .Some(errand) { run_fast(mut mixes, errand, inbox, wake) }
+    for errand in pick_fast(mut mixes, move waiting) { run_fast(mut mixes, errand, inbox, wake) }
 }
 
 priv fn tell_all(msgs: Vec<core.Msg>, inbox: std.sync.Channel<core.Msg>, wake: Wake) needs { std.os.Libc } {

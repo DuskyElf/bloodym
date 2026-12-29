@@ -74,6 +74,21 @@ test "songs to play and songs ahead go to their own lanes, and the rest to the l
     }
 }
 
+test "a like in the terminal is on disk before the session ends" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let asks = std.sync.Channel.unbounded<core.Ask>()
+        defer std.sync.Channel.release(move asks)
+        let orders = std.sync.Channel.unbounded<core.Order>()
+        defer std.sync.Channel.release(move orders)
+        let lanes = innertube.StreamLanes.new()
+        defer innertube.StreamLanes.release(move lanes)
+        let s = core.State.load_dir("/cfg")
+        let idx = s.lib.intern(core.Track { id: "song" })
+        let _ = handle_msg(mut s, .ToggleLike(idx), asks, lanes, orders, "/cfg")
+        assert core.State.load_dir("/cfg").lib.is_liked(0)
+    }
+}
+
 test "the live check tells a refusal of this network from a change at YouTube" {
     assert judge(.Account { detail: "LOGIN_REQUIRED" }) == .Blocked
     assert judge(.Refused) == .Blocked

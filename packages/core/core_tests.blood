@@ -108,7 +108,7 @@ test "state persists and restores cleanly over MemFs" {
         s.play.track = .Some(id)
         s.play.volume = 65
         s.play.pos_ms = 12_000
-        s.save_dir("/cfg")
+        s.save_dir("/cfg")?
         let restored = State.load_dir("/cfg")
         assert restored.play.volume == 65
         assert restored.play.pos_ms == 12_000
@@ -435,4 +435,93 @@ test "home keeps the order of its shelves and of what is in them, page after pag
     assert s.lib.shelves.len() == 1 && s.lib.moods.len() == 1 && !s.home_loading
     on(mut s, .ChooseMood("p1"))
     assert s.mood.is_empty()
+}
+
+test "a session that closes last keeps the likes and removals of another session" {
+    provide { std.sys.MemFs } {
+        let first = State {}
+        let ids = [first.lib.intern(t.clone()) for t in sample_tracks()]
+        first.lib.playlists = [Playlist { name: "Mine", tracks: [ids[2]] }]
+        on(mut first, .ToggleLike(ids[0]))
+        first.save_dir("/cfg")?
+        let gui = State.load_dir("/cfg")
+        let terminal = State.load_dir("/cfg")
+        let extra = terminal.lib.intern(Track { id: "terminal" })
+        on(mut terminal, .ToggleLike(extra))
+        let own = gui.lib.intern(Track { id: "gui" })
+        on(mut gui, .ToggleLike(own))
+        on(mut gui, .ToggleLike(ids[0]))
+        gui.keep_likes("/cfg")
+        terminal.save_dir("/cfg")?
+        gui.save_dir("/cfg")?
+        let after = State.load_dir("/cfg")
+        assert [after.lib.tracks[i.to_u64()].id.clone() for i in after.lib.liked] == ["gui", "terminal"]
+        assert after.lib.tracks[after.lib.playlists[0].tracks[0].to_u64()].id == "vid3"
+    }
+}
+
+test "the newest press decides when two sessions disagree about a song" {
+    provide { std.sys.MemFs } {
+        let gui = State.load_dir("/cfg")
+        on(mut gui, .ToggleLike(gui.lib.intern(Track { id: "song" })))
+        gui.keep_likes("/cfg")
+        let terminal = State.load_dir("/cfg")
+        on(mut terminal, .ToggleLike(0))
+        terminal.keep_likes("/cfg")
+        gui.save_dir("/cfg")?
+        assert State.load_dir("/cfg").lib.liked.is_empty()
+    }
+}
+
+test "a library that cannot be read survives launch, a like and quit" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/cfg")?
+        for broken in [
+            r#"{"tracks":[{"id":"a"}],"liked":[0],"playlists":["#,
+            "",
+            "{}",
+            r#"{"tracks":[{"id":"a"}],"liked":[1],"playlists":[]}"#,
+            r#"{"tracks":[{"id":"a"}],"liked":[],"playlists":[{"name":"P","tracks":[1]}]}"#,
+        ] {
+            std.sys.write_text("/cfg/library.json", broken)?
+            let app = State.load_dir("/cfg")
+            assert app.toast == StoreError.UnreadableLibrary.text()
+            on(mut app, .ToggleLike(app.lib.intern(Track { id: "b" })))
+            app.keep_likes("/cfg")
+            assert app.toast == StoreError.UnreadableLibrary.text()
+            assert (try app.save_dir("/cfg")).err() == .Some(StoreError.UnreadableLibrary)
+            assert std.sys.Fs.read_text("/cfg/library.json")? == broken
+            assert !std.sys.Fs.exists("/cfg/state.json")?
+        }
+    }
+}
+
+test "songs of a later playlist page move ahead of the radio that already had them" {
+    let q = Queue {}
+    q.start([1, 2], 0)
+    q.append_radio([8, 9])
+    q.extend([9, 3])
+    assert q.upcoming(9) == [2, 9, 3, 8]
+    let _ = q.skip_ahead(4)
+    q.append_radio([7])
+    q.extend([8, 4])
+    q.extend([5])
+    assert q.current() == .Some(8u32) && q.upcoming(9) == [4, 5, 7]
+}
+
+test "a refused heart goes back to what the account confirmed, and only the newest press counts" {
+    let s = State {}
+    let idx = s.lib.intern(Track { id: "a" })
+    on(mut s, .AccountChanged(.In))
+    on(mut s, .LikesLoaded { tracks: [], start: true, done: true })
+    for _ in 0..2 { on(mut s, .ToggleLike(idx)) }
+    on(mut s, .LikeSaved { video_id: "a", liked: true, ok: false })
+    on(mut s, .LikeSaved { video_id: "a", liked: false, ok: false })
+    assert !s.lib.is_liked(idx)
+    for _ in 0..3 { on(mut s, .ToggleLike(idx)) }
+    on(mut s, .LikeSaved { video_id: "a", liked: true, ok: true })
+    on(mut s, .LikeSaved { video_id: "a", liked: false, ok: true })
+    assert s.lib.is_liked(idx)
+    on(mut s, .LikeSaved { video_id: "a", liked: true, ok: false })
+    assert !s.lib.is_liked(idx)
 }
