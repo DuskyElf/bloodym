@@ -51,9 +51,8 @@ pub fn press_update(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn State.check_failed(mut s: State) {
-    if s.update != .Checking { return }
-    s.update = .Idle
-    s.core.toast = "Could not check for updates"
+    if s.update == .Checking { s.core.toast = "Could not check for updates" }
+    if s.update is .Checking | .Current { s.update = .Idle }
 }
 
 priv fn State.ignores(s: State, news: UpdateNews) -> bool { s.update == .Off || (s.update.busy() && news.state.from_check()) }

@@ -202,7 +202,6 @@ static int offer(Release *release) {
 static int check(void) {
     NSInteger status = 0;
     Release *release = ask_feed(&status);
-    if (status == 404) return say(@"none");
     return release ? offer(release) : 1;
 }
 

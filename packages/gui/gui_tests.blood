@@ -417,10 +417,10 @@ test "an update is offered, downloaded, and installed only after a second yes" {
     }
 }
 
-test "only a check that was asked for says that it failed" {
+test "a failed check never says up to date, and only one that was asked for tells" {
     let s = State { update: .Current }
     s.heed_update(UpdateNews { state: .Idle })
-    assert(s.update == .Current && s.core.toast.is_empty())
+    assert(update_label(s) == "Check for updates" && s.core.toast.is_empty())
     on(mut s, .Update, mut ui.Cmds.new<Msg>())
     assert(s.update == .Checking && s.errands == [Errand.Update(.Check)])
     s.heed_update(UpdateNews { state: .Idle })

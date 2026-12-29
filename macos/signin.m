@@ -98,9 +98,26 @@ static NSString *session_from(NSArray<NSHTTPCookie *> *cookies) {
     dispatch_resume(self.parent);
 }
 
+- (void)standOver:(NSRunningApplication *)front {
+    pid_t pid = front.processIdentifier;
+    BOOL ours = pid == getppid() || pid == getpid();
+    self.window.level = ours ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    if (pid != getppid()) return;
+    [NSApp unhideWithoutActivation];
+    [self.window orderFrontRegardless];
+}
+
+- (void)followParent {
+    NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
+    [center addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        [self standOver:note.userInfo[NSWorkspaceApplicationKey]];
+    }];
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     [self addMenu];
     [self leaveWithParent];
+    [self followParent];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
     config.applicationNameForUserAgent = @"Version/26.0 Safari/605.1.15";
@@ -114,6 +131,8 @@ static NSString *session_from(NSArray<NSHTTPCookie *> *cookies) {
     self.window.title = @"Sign in to YouTube Music";
     self.window.contentView = self.web;
     self.window.delegate = self;
+    self.window.level = NSFloatingWindowLevel;
+    self.window.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
