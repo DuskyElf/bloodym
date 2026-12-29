@@ -186,6 +186,16 @@ pub fn parse_home(raw: [u8]) -> Option<HomePage> {
     .Some(HomePage { shelves: move found.shelves, moods: read_moods(list), next })
 }
 
+priv fn is_home_end(raw: [u8]) -> bool {
+    let .Some(tabs) = reach_in(std.json.Cursor.new(raw), "contents.singleColumnBrowseResultsRenderer.tabs") else { return false }
+    let .Some(tab) = first_in(tabs, "tabRenderer") else { return false }
+    text_in(tab, "endpoint.browseEndpoint", "browseId") == "FEmusic_home" && !has_any(tab, ["content"])
+}
+
+fn parse_more_home(raw: [u8]) -> Option<HomePage> {
+    if is_home_end(raw) { .Some(HomePage {}) } else { parse_home(raw) }
+}
+
 pub fn parse_album_list(raw: [u8]) -> str {
     let url = text_in(std.json.Cursor.new(raw), "microformat.microformatDataRenderer", "urlCanonical")
     let parts = url.split("list=")

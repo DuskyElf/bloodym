@@ -54,6 +54,19 @@ test "home keeps readable shelves, knows an empty page and reports a changed ans
     }
 }
 
+test "a guest reaches the end of home without a warning, and an empty first page is still reported" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        answer("home", "end")
+        let last = fetch_more_home(Account {}, "page-2")?
+        assert last.shelves.is_empty() && last.next.is_empty()
+        assert reports_change((try fetch_home(Account {}, "")).err(), "home")
+        for name in ["renamed_sections", "renamed_tab"] {
+            answer("home", name)
+            assert reports_change((try fetch_more_home(Account {}, "page-2")).err(), "home")
+        }
+    }
+}
+
 test "the library keeps readable playlists, knows an empty one and reports a changed answer" {
     provide { std.sys.Host, http.Client.Stub(.empty()) } {
         answer("library", "mixed")
@@ -119,6 +132,10 @@ test "lyrics keep readable lines, know a song without words and report a changed
         assert fetch_lyrics_by_id("n1", "MPLYt_sample")?.text == "Sample words"
         answer("lyrics", "none")
         assert fetch_lyrics_by_id("n1", "MPLYt_sample")?.text.is_empty()
+        http.ClientStubCtrl.on_post("fields=contents", 200, synthetic("lyrics", "timed_none"))
+        let silent = fetch_lyrics_by_id("n1", "MPLYt_sample")?
+        assert silent.text.is_empty() && silent.lines.is_empty()
+        http.ClientStubCtrl.clear_routes()
         for name in ["plain_renamed", "timed_renamed"] {
             answer("lyrics", name)
             assert reports_change((try fetch_lyrics_by_id("n1", "MPLYt_sample")).err(), "lyrics")

@@ -369,7 +369,9 @@ pub fn parse_timed_lyrics(raw: [u8]) -> Option<core.LyricsResult> {
     let .Some(root) = document(raw) else { return .None }
     let .Some(c) = opt_obj(root, "contents") else { return .None }
     let .Some(element) = opt_obj(c, "elementRenderer") else { return .Some(core.LyricsResult {}) }
-    let .Some(data) = reach_in(element, "newElement.type.componentType.model.timedLyricsModel.lyricsData") else { return .None }
+    let .Some(model) = reach_in(element, "newElement.type.componentType.model") else { return .None }
+    if has_any(model, ["musicMessageModel"]) { return .Some(core.LyricsResult {}) }
+    let .Some(data) = reach_in(model, "timedLyricsModel.lyricsData") else { return .None }
     let .Some(cur) = opt_list(data, "timedLyricsData") else { return .None }
     let .Some(lines) = read_lyric_lines(cur) else { return .None }
     let text = std.text.join([x.text.clone() for x in lines], "\n")

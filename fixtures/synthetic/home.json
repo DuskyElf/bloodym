@@ -262,5 +262,43 @@
     ]
    }
   }
+ },
+ "end": {
+  "contents": {
+   "singleColumnBrowseResultsRenderer": {
+    "tabs": [
+     {
+      "tabRenderer": {
+       "endpoint": {
+        "browseEndpoint": {
+         "browseId": "FEmusic_home"
+        }
+       },
+       "title": "Home",
+       "selected": true
+      }
+     }
+    ]
+   }
+  }
+ },
+ "renamed_tab": {
+  "contents": {
+   "singleColumnBrowseResultsRenderer": {
+    "tabs": [
+     {
+      "tabViewModel": {
+       "endpoint": {
+        "browseEndpoint": {
+         "browseId": "FEmusic_home"
+        }
+       },
+       "title": "Home",
+       "selected": true
+      }
+     }
+    ]
+   }
+  }
  }
 }

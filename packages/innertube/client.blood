@@ -183,7 +183,7 @@ pub fn fetch_home(account: Account, mood: str) -> HomePage needs { http.Client, 
 
 pub fn fetch_more_home(account: Account, next: str) -> HomePage needs { http.Client, std.sys.Clock } fails { Error } {
     let raw = browse(account, std.json.encode(MoreBody { continuation: next.clone() }))?
-    let .Some(page) = parse_home(raw.view_of()) else { fail change_in(HOME_PART) }
+    let .Some(page) = parse_more_home(raw.view_of()) else { fail change_in(HOME_PART) }
     page
 }
 
