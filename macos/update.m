@@ -183,18 +183,27 @@ static BOOL is_staged(NSString *version) {
     return NO;
 }
 
-static int check(void) {
-    NSInteger status = 0;
-    NSData *body = read_feed(&status);
-    if (status == 404) return say(@"none");
-    Release *release = status == 200 ? parse_feed(body) : nil;
-    if (!release) return 1;
+static Release *ask_feed(NSInteger *status) {
+    NSData *body = read_feed(status);
+    return *status == 200 ? parse_feed(body) : nil;
+}
+
+static BOOL can_fetch(Release *release) { return release.image && can_replace(); }
+
+static int offer(Release *release) {
     if (!is_newer(release.version)) {
         drop(staged_app());
         return say(@"none");
     }
-    if (!release.image || !can_replace()) return say([@"manual " stringByAppendingString:release.version]);
+    if (!can_fetch(release)) return say([@"manual " stringByAppendingString:release.version]);
     return say([is_staged(release.version) ? @"ready " : @"offer " stringByAppendingString:release.version]);
+}
+
+static int check(void) {
+    NSInteger status = 0;
+    Release *release = ask_feed(&status);
+    if (status == 404) return say(@"none");
+    return release ? offer(release) : 1;
 }
 
 @interface Porter : NSObject <NSURLSessionDownloadDelegate>
@@ -265,16 +274,19 @@ static BOOL unpack(NSString *image) {
     return good;
 }
 
-static int fetch(void) {
-    NSInteger status = 0;
-    NSData *body = read_feed(&status);
-    Release *release = status == 200 ? parse_feed(body) : nil;
-    if (!release.image || !is_newer(release.version) || !can_replace()) return 1;
+static BOOL bring(Release *release) {
     NSString *image = [shelf() stringByAppendingPathComponent:kImage];
     drop(staged_app());
     BOOL good = carry(release.image, image) && has_digest(image, release.digest) && unpack(image);
     drop(image);
-    return good && is_staged(release.version) ? say([@"ready " stringByAppendingString:release.version]) : 1;
+    return good && is_staged(release.version);
+}
+
+static int fetch(void) {
+    NSInteger status = 0;
+    Release *release = ask_feed(&status);
+    if (!is_newer(release.version) || !can_fetch(release)) return 1;
+    return bring(release) ? say([@"ready " stringByAppendingString:release.version]) : 1;
 }
 
 static BOOL reopen_after(pid_t old, NSString *app) {
@@ -319,17 +331,17 @@ static int show_page(void) {
     return [task launchAndReturnError:NULL] ? 0 : 1;
 }
 
+static int run(NSString *verb) {
+    if ([verb isEqualToString:@"check"]) return check();
+    if ([verb isEqualToString:@"fetch"]) return fetch();
+    if ([verb isEqualToString:@"install"]) return install();
+    return [verb isEqualToString:@"page"] ? show_page() : 2;
+}
+
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        if (argc != 2 || !asked_by_bloodym()) {
-            fputs("bloodym-update is started by bloodym\n", stderr);
-            return 2;
-        }
-        NSString *verb = @(argv[1]);
-        if ([verb isEqualToString:@"check"]) return check();
-        if ([verb isEqualToString:@"fetch"]) return fetch();
-        if ([verb isEqualToString:@"install"]) return install();
-        if ([verb isEqualToString:@"page"]) return show_page();
+        if (argc == 2 && asked_by_bloodym()) return run(@(argv[1]));
+        fputs("bloodym-update is started by bloodym\n", stderr);
         return 2;
     }
 }
