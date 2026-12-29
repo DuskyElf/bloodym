@@ -14,10 +14,16 @@ priv fn tell_all(msgs: Vec<core.Msg>, inbox: std.sync.Channel<core.Msg>) needs {
     for msg in msgs { tell(inbox, msg.clone()) }
 }
 
-priv fn run_search(query: str) -> core.Msg needs { http.Client } {
+priv fn with_warning(move msg: core.Msg, e: innertube.Error) -> Vec<core.Msg> {
+    let news = [move msg]
+    for note in e.warning() { news.push(note.clone()) }
+    news
+}
+
+priv fn run_search(query: str) -> Vec<core.Msg> needs { http.Client } {
     match try innertube.search_songs(query) {
-        .Ok(tracks) => .SearchLoaded { query: query.clone(), tracks }
-        .Err(_) => .SearchFailed(query.clone())
+        .Ok(tracks) => [.SearchLoaded { query: query.clone(), tracks }]
+        .Err(e) => with_warning(.SearchFailed(query.clone()), e)
     }
 }
 
@@ -46,20 +52,24 @@ priv fn store_lyric_id(cache: std.sync.Shared<std.sync.Mutex<Map<str, str>>>, id
     })
 }
 
-priv fn run_lyrics(id: str, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str>>>) -> core.Msg needs { http.Client } {
+priv fn run_lyrics(id: str, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str>>>) -> Vec<core.Msg> needs { http.Client } {
     let browse_id = lookup_lyric_id(lyric_ids, id)
-    let found = if browse_id.is_empty() {
-        (try innertube.fetch_lyrics(id)).ok()
-    } else {
-        (try innertube.fetch_lyrics_by_id(id, browse_id)).ok()
+    let found = if browse_id.is_empty() { try innertube.fetch_lyrics(id) } else { try innertube.fetch_lyrics_by_id(id, browse_id) }
+    match move found {
+        .Ok(result) => [.LyricsLoaded { result }]
+        .Err(e) => with_warning(.LyricsLoaded { result: core.LyricsResult { video_id: id.clone(), source: "none" } }, e)
     }
-    .LyricsLoaded { result: found ?? core.LyricsResult { video_id: id.clone(), source: "none" } }
 }
 
 priv fn run_next(id: str, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str>>>) -> Vec<core.Msg> needs { http.Client } {
-    let .Some(next) = (try innertube.fetch_next(id)).ok() else { return [] }
-    store_lyric_id(lyric_ids, id, next.lyrics_browse_id)
-    [.NextLoaded { video_id: id.clone(), tracks: next.tracks }]
+    match try innertube.fetch_next(id) {
+        .Ok(next) => {
+            store_lyric_id(lyric_ids, id, next.lyrics_browse_id)
+            if next.queue_broken { return innertube.change_in(innertube.NEXT_PART).warning() }
+            [.NextLoaded { video_id: id.clone(), tracks: next.tracks }]
+        }
+        .Err(e) => e.warning()
+    }
 }
 
 pub fn stream_worker(lock: innertube.Lock, lane: innertube.StreamQueue, greet: bool, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.JscUnlock, innertube.SixLine, Front } {
@@ -74,7 +84,7 @@ pub fn words_worker(l: Lanes) needs { http.Client, Front } {
     while (try l.words.recv()).ok() is .Some(first) {
         let waiting: Vec<Call> = [move first]
         let _ = l.words.drain(mut waiting)
-        if waiting[waiting.len() - 1] is .Core(.FetchLyrics { video_id }) { tell(l.inbox, run_lyrics(video_id, l.lyric_ids)) }
+        if waiting[waiting.len() - 1] is .Core(.FetchLyrics { video_id }) { tell_all(run_lyrics(video_id, l.lyric_ids), l.inbox) }
     }
 }
 
@@ -102,7 +112,7 @@ priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Call>) -> Vec<Call> {
 
 priv fn run_fast(mut mixes: MixDesk, call: Call, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
     match call {
-        .Core(.Search { query }) => tell(inbox, run_search(query))
+        .Core(.Search { query }) => tell_all(run_search(query), inbox)
         .Mix { id } => {
             for msg in mixes.open(id) { tell(inbox, msg.clone()) }
         }
@@ -131,14 +141,16 @@ priv fn run_library(account: innertube.Account) -> core.Msg needs { http.Client,
     if !account.signed_in() { return .LibraryLoaded { cards: [] } }
     match try innertube.fetch_library(account) {
         .Ok(cards) => .LibraryLoaded { cards }
-        .Err(_) => .NetworkError { detail: "Your YouTube Music library would not load" }
+        .Err(e) => .NetworkError { detail: e.explain("Your YouTube Music library would not load") }
     }
 }
 
 priv fn run_profile(account: innertube.Account) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
     if !account.signed_in() { return [] }
-    let .Some(profile) = (try innertube.fetch_profile(account)).ok() else { return [] }
-    [.ProfileFound(profile)]
+    match try innertube.fetch_profile(account) {
+        .Ok(profile) => [.ProfileFound(profile)]
+        .Err(e) => e.warning()
+    }
 }
 
 priv struct Shelfman {

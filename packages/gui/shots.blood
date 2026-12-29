@@ -77,7 +77,7 @@ priv fn account_scene(mut s: State, dir: str) needs { std.sys.Fs } {
     s.core.plan = .Premium
     s.core.profile = innertube.parse_profile(fixture(dir, "account_menu.json").view_of()) ?? core.Profile {}
     s.core.lib.playlists = []
-    s.core.lib.own = innertube.parse_library(raw.view_of())
+    s.core.lib.own = innertube.parse_library(raw.view_of()) ?? []
 }
 
 priv fn likes_scene(mut s: State, dir: str) needs { std.sys.Fs } {

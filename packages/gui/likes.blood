@@ -25,7 +25,7 @@ pub fn LikesDesk.turn_page(mut d: LikesDesk) -> core.Msg needs { http.Client, st
 priv fn LikesDesk.look_again(d: LikesDesk) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
     match try innertube.fetch_likes(d.account, "") {
         .Ok(page) => [.LikesFresh { tracks: page.tracks.clone() }]
-        .Err(_) => [.NetworkError { detail: "Could not check for new likes" }]
+        .Err(e) => [.NetworkError { detail: e.explain("Could not check for new likes") }]
     }
 }
 

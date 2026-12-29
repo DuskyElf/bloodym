@@ -6,6 +6,7 @@ pub enum Error {
     Unplayable { detail: str },
     Offline { detail: str },
     Account { detail: str },
+    Changed { part: str },
     Refused,
     TimedOut,
     Cancelled,
@@ -16,10 +17,26 @@ pub fn Error.message(e: Error) -> str {
         .Unplayable { .. } => "This song is not available"
         .Account { .. } => "YouTube wants a sign in for this song"
         .Refused => "YouTube is checking this network for bots. Try again later"
-        .Cancelled => ""
-        _ => "${e.trouble()}. Press play to retry"
+        .Changed { part } => "Bloodym could not read $part. YouTube Music may have changed"
+        _ => e.advice()
     }
 }
+
+priv fn Error.advice(e: Error) -> str {
+    if e == .Cancelled { "" } else { "${e.trouble()}. Press play to retry" }
+}
+
+pub fn Error.explain(e: Error, otherwise: str) -> str {
+    if e is .Changed { .. } { e.message() } else { otherwise.clone() }
+}
+
+pub fn Error.warning(e: Error) -> Vec<core.Msg> {
+    if e is .Changed { .. } { [.NetworkError { detail: e.message() }] } else { [] }
+}
+
+pub fn Error.is_change(e: Error) -> bool { e is .Changed { .. } }
+
+pub fn change_in(part: str) -> Error { .Changed { part: part.clone() } }
 
 priv fn Error.trouble(e: Error) -> str {
     match e {

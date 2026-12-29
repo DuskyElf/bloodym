@@ -3,7 +3,7 @@ namespace innertube
 test "parses recorded search fixture" {
     provide { std.sys.Host } {
         let raw = std.sys.Fs.read("fixtures/search.json")?
-        let tracks = parse_search(raw.view_of())
+        let tracks = parse_search(raw.view_of()) ?? []
         assert tracks.len() == 6
         assert tracks[0].id == "Jb6gcoR266U"
         assert tracks[0].title == "Paper Lanterns"
@@ -16,7 +16,8 @@ test "parses recorded search fixture" {
 test "parses recorded home playlists as cards with covers" {
     provide { std.sys.Host } {
         let raw = std.sys.Fs.read("fixtures/home.json")?
-        let shelves = parse_home(raw.view_of()).shelves
+        let .Some(page) = parse_home(raw.view_of()) else { assert false; return }
+        let shelves = page.shelves
         assert shelves.len() == 2
         assert shelves[0].picks.len() == 5
         let .Card(first) = shelves[0].picks[0] else { assert false; return }
@@ -29,7 +30,8 @@ test "parses recorded home playlists as cards with covers" {
 test "parses a recorded mix without view counts as albums" {
     provide { std.sys.Host } {
         let raw = std.sys.Fs.read("fixtures/mix.json")?
-        let tracks = parse_next(raw.view_of()).tracks
+        let .Some(next) = parse_next(raw.view_of()) else { assert false; return }
+        let tracks = next.tracks
         assert tracks.len() == 14
         for t in tracks {
             assert !t.cover_url.is_empty()
@@ -41,11 +43,11 @@ test "parses a recorded mix without view counts as albums" {
 test "parses recorded next and lyrics fixtures" {
     provide { std.sys.Host } {
         let raw_next = std.sys.Fs.read("fixtures/next.json")?
-        let next = parse_next(raw_next.view_of())
+        let .Some(next) = parse_next(raw_next.view_of()) else { assert false; return }
         assert next.tracks.len() >= 1
         assert !next.lyrics_browse_id.is_empty()
         let raw_lyrics = std.sys.Fs.read("fixtures/lyrics.json")?
-        let text = parse_lyrics(raw_lyrics.view_of())
+        let text = parse_lyrics(raw_lyrics.view_of()) ?? ""
         assert text.contains("Paper lanterns")
     }
 }
@@ -82,7 +84,7 @@ test "client replays recorded fixtures over http stub" {
 test "parses library playlists and skips the new playlist button" {
     provide { std.sys.Host } {
         let raw = std.sys.Fs.read("fixtures/library.json")?
-        let cards = parse_library(raw.view_of())
+        let cards = parse_library(raw.view_of()) ?? []
         assert cards.len() == 3
         assert cards[0].id == "LM"
         assert cards[1].id == "PLroadtrip"
@@ -192,13 +194,13 @@ test "a like goes to the account with its proof" {
 test "parses timed lyrics and finds none in plain ones" {
     provide { std.sys.Host } {
         let raw = std.sys.Fs.read("fixtures/lyrics_timed.json")?
-        let timed = parse_timed_lyrics(raw.view_of())
+        let .Some(timed) = parse_timed_lyrics(raw.view_of()) else { assert false; return }
         assert timed.lines.len() == 18
         assert timed.lines[2] == core.LyricLine { at_ms: 8000, text: "Every window holds a name" }
         assert timed.source == "Source: Fixture"
         assert timed.text.contains("Hold on, hold on")
         let plain = std.sys.Fs.read("fixtures/lyrics.json")?
-        assert parse_timed_lyrics(plain.view_of()).lines.is_empty()
+        assert parse_timed_lyrics(plain.view_of()) is .Some(none) && none.lines.is_empty()
     }
 }
 
@@ -237,7 +239,7 @@ priv fn picked(pick: core.Pick) -> str {
 
 test "home is read whole: the speed dial, songs in columns, mixed cards, moods and the next page" {
     provide { std.sys.Host } {
-        let page = parse_home(std.sys.Fs.read("fixtures/home_own.json")?.view_of())
+        let .Some(page) = parse_home(std.sys.Fs.read("fixtures/home_own.json")?.view_of()) else { assert false; return }
         assert [x.title.clone() for x in page.shelves] == ["Speed dial", "Song mixes", "Mixed for you"]
         assert page.shelves[0].shape == .Dial && page.shelves[1].shape == .Songs && page.shelves[2].shape == .Cards
         assert page.shelves[0].picks.len() == 14 && page.shelves[1].picks.len() == 14 && page.shelves[2].picks.len() == 10
@@ -245,7 +247,7 @@ test "home is read whole: the speed dial, songs in columns, mixed cards, moods a
         assert page.shelves[1].picks[0] is .Song(t) && !t.artist.is_empty() && !t.album.is_empty() && !t.album.contains("plays")
         assert page.moods.len() == 11 && page.moods[1].name == "Workout" && page.moods[1].key == "mood1"
         assert page.next == "page-2"
-        let more = parse_home(std.sys.Fs.read("fixtures/home_more.json")?.view_of())
+        let .Some(more) = parse_home(std.sys.Fs.read("fixtures/home_more.json")?.view_of()) else { assert false; return }
         assert more.shelves.len() == 1 && more.next.is_empty() && more.shelves[0].note == "Similar to"
         let kinds = [picked(p)[0..9].clone() for p in more.shelves[0].picks]
         assert kinds.len() == 6 && kinds[1] == "card OLAK" && kinds[2].starts_with("song") && kinds[3] == "card UCar"
@@ -259,7 +261,7 @@ test "an album opens through its list and an artist through the top songs" {
         assert parse_album_list(std.bytes.of_str(album).view_of()) == "OLAK5uy_a"
         let shelf = "{\"musicShelfRenderer\":{\"contents\":[$ONE_ROW],\"bottomEndpoint\":{\"browseEndpoint\":{\"browseId\":\"VLOLAK5uy_top\"}}}}"
         let artist = "{\"contents\":{\"singleColumnBrowseResultsRenderer\":{\"tabs\":[{\"tabRenderer\":{\"content\":{\"sectionListRenderer\":{\"contents\":[$shelf]}}}}]}}}"
-        let (list, few) = parse_artist(std.bytes.of_str(artist).view_of())
+        let .Some((list, few)) = parse_artist(std.bytes.of_str(artist).view_of()) else { assert false; return }
         assert list == "OLAK5uy_top" && few.tracks.len() == 1
         provide { http.Client.Stub(.empty()) } {
             http.ClientStubCtrl.on_post("/youtubei/v1/browse", 200, artist)
@@ -272,7 +274,7 @@ test "an album opens through its list and an artist through the top songs" {
 test "a podcast episode on the home page is something to play" {
     let episode = "{\"musicMultiRowListItemRenderer\":{\"onTap\":{\"watchEndpoint\":{\"videoId\":\"ep1\"}},\"title\":{\"runs\":[{\"text\":\"One\"}]},\"secondTitle\":{\"runs\":[{\"text\":\"The Show\"}]}}}"
     let shelf = "{\"musicCarouselShelfRenderer\":{\"numItemsPerColumn\":\"3\",\"contents\":[$episode]}}"
-    let page = parse_home(std.bytes.of_str("{\"continuationContents\":{\"sectionListContinuation\":{\"contents\":[$shelf]}}}").view_of())
+    let .Some(page) = parse_home(std.bytes.of_str("{\"continuationContents\":{\"sectionListContinuation\":{\"contents\":[$shelf]}}}").view_of()) else { assert false; return }
     assert page.shelves.len() == 1 && page.shelves[0].shape == .Songs
     assert page.shelves[0].picks[0] == .Song(core.Track { id: "ep1", title: "One", artist: "The Show" })
 }

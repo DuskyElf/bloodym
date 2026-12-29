@@ -107,7 +107,35 @@ test "the live check tells a refusal of this network from a change at YouTube" {
     assert judge(.Refused) == .Blocked
     assert judge(.Offline { detail: "" }) == .Blocked
     assert judge(.Unplayable { detail: "" }) == .Broken
+    assert judge(innertube.change_in("search")) == .Broken
     assert worst([.Good, .Blocked]) == .Blocked
     assert worst([.Blocked, .Broken, .Good]) == .Broken
     assert worst([.Good, .Good]).code() == 0
+}
+
+test "the terminal app names what it could not read and still ends its searches and lyrics" {
+    provide { std.sys.Host, std.os.Libc, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 200, body: std.bytes.of_str("{\"contents\":{\"renamedRenderer\":{}}}") }))
+        let wake = terminal.WakeChannel.open()
+        defer terminal.WakeChannel.close(move wake)
+        let l = lanes.Lanes.open()
+        defer l.release()
+        l.take(.Core(.Search { query: "a" }))
+        l.take(.Core(.FetchLyrics { video_id: "n1" }))
+        l.take(.Core(.FetchNext { video_id: "n1" }))
+        l.take(.Core(.LoadHome { mood: "" }))
+        l.close()
+        provide { FromTerminal(wake.waker()) } {
+            lanes.fast_worker("", l)
+            lanes.words_worker(l)
+            lanes.library_worker("", l)
+        }
+        let heard: Vec<core.Msg> = []
+        let _ = l.inbox.drain(mut heard)
+        assert heard.len() == 6
+        assert heard[0] is .SearchFailed(_) && heard[2] is .LyricsLoaded { .. }
+        for (at, part) in [(1u64, "search"), (3, "up next"), (4, "up next"), (5, "home")] {
+            assert heard[at] is .NetworkError { detail } && detail.contains(part)
+        }
+    }
 }

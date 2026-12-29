@@ -15,7 +15,7 @@ pub struct ReplayReport {
 pub fn seed_demo_state(dir: str) -> core.State needs { std.sys.Fs } {
     let s = core.State {}
     if (try std.sys.Fs.read("$dir/search.json")).ok() is .Some(raw) {
-        let songs = innertube.parse_search(raw.view_of())
+        let songs = innertube.parse_search(raw.view_of()) ?? []
         core.on(mut s, .HomeLoaded { mood: "", moods: [], shelves: [core.songs_feed("Quick Picks", songs)] })
     }
     s

@@ -14,7 +14,7 @@ priv fn every_other(ids: Vec<u32>, from: u64, step: u64) -> Vec<u32> {
 
 pub fn demo_state(dir: str) -> State needs { std.sys.Fs } {
     let s = State {}
-    let songs = innertube.parse_search(fixture(dir, "search.json").view_of())
+    let songs = innertube.parse_search(fixture(dir, "search.json").view_of()) ?? []
     let page = lanes.home_from_fixture(dir)
     core.on(mut s.core, .HomeLoaded { mood: "", moods: page.moods.clone(), shelves: page.shelves.clone() })
     let quick = intern_all(mut s, songs)
@@ -41,12 +41,12 @@ priv fn rest_on_first(mut s: State) {
 
 pub fn demo_lyrics(mut s: State, dir: str) needs { std.sys.Fs } {
     let id = if s.core.current_track() is .Some(t) { t.id.clone() } else { "" }
-    let text = innertube.parse_lyrics(fixture(dir, "lyrics.json").view_of())
+    let text = innertube.parse_lyrics(fixture(dir, "lyrics.json").view_of()) ?? ""
     core.on(mut s.core, .LyricsLoaded { result: core.LyricsResult { video_id: id, text, source: "YouTube Music" } })
 }
 
 pub fn demo_timed(mut s: State, dir: str) needs { std.sys.Fs } {
-    let result = innertube.parse_timed_lyrics(fixture(dir, "lyrics_timed.json").view_of())
+    let result = innertube.parse_timed_lyrics(fixture(dir, "lyrics_timed.json").view_of()) ?? core.LyricsResult {}
     result.video_id = if s.core.current_track() is .Some(t) { t.id.clone() } else { "" }
     core.on(mut s.core, .LyricsLoaded { result })
 }

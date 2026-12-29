@@ -35,3 +35,54 @@ test "a playlist asked for is still fetched when searches follow it" {
     let jobs = pick_fast(mut MixDesk {}, [old.clone(), wanted.clone(), move half, whole.clone(), wanted.clone()])
     assert jobs == [move old, move whole, move wanted]
 }
+
+priv fn answer(file: str, name: str) needs { std.sys.Fs, http.ClientStubCtrl } {
+    let raw = (try std.sys.Fs.read("fixtures/synthetic/$file.json")).ok() ?? []
+    let shapes = std.json.Cursor.new(raw.view_of())
+    let body: Vec<u8> = []
+    if ((try shapes.opt_field(name)).ok() ?? .None) is .Some(at) { body = ((try at.raw()).ok() ?? []).to_vec() }
+    assert !body.is_empty()
+    http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 200, body }))
+}
+
+priv fn warns_of(msg: core.Msg, part: str) -> bool { msg is .NetworkError { detail } && detail.contains(part) }
+
+test "broken lyrics are told and leave the songs up next, a broken queue leaves the lyrics" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        let l = Lanes.open()
+        defer l.release()
+        answer("next", "broken_lyrics")
+        assert run_next("n1", l.lyric_ids)[0] is .NextLoaded { tracks, .. } && tracks.len() == 2
+        let words = run_lyrics("n1", l.lyric_ids)
+        assert words[0] is .LyricsLoaded { result } && result.source == "none"
+        assert words.len() == 2 && warns_of(words[1], "lyrics")
+        answer("next", "broken_queue")
+        let news = run_next("n1", l.lyric_ids)
+        assert news.len() == 1 && warns_of(news[0], "up next")
+        answer("lyrics", "plain")
+        assert run_lyrics("n1", l.lyric_ids)[0] is .LyricsLoaded { result } && result.text == "Sample words"
+    }
+}
+
+test "a changed search and home are named, a playlist cut short is told and asked for anew" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        answer("search", "renamed_rows")
+        let found = run_search("sample")
+        assert found[0] is .SearchFailed(_) && warns_of(found[1], "search")
+        answer("home", "renamed_sections")
+        let home = HomeDesk {}
+        assert warns_of(home.open("")[0], "home")
+        let desk = MixDesk {}
+        let first = std.sys.Fs.read("fixtures/likes.json")?
+        http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 200, body: first }))
+        assert desk.open("PL1").len() == 1 && !desk.resting()
+        answer("playlist", "more_renamed")
+        assert warns_of(desk.turn_page()[0], "playlist") && desk.resting()
+        answer("playlist", "broken_next_page")
+        let part = desk.open("PL1")
+        assert part[0] is .MixLoaded { tracks, .. } && !tracks.is_empty()
+        assert warns_of(part[1], "only in part")
+        answer("playlist", "none")
+        assert desk.open("PL1") == [core.Msg.MixLoaded { id: "PL1", tracks: [] }]
+    }
+}
