@@ -20,7 +20,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: out/ffmpeg
-          key: ffmpeg-${{ runner.arch }}-${{ hashFiles('scripts/ffmpeg-macos') }}
+          key: ffmpeg-${{ runner.arch }}-${{ hashFiles('scripts/ffmpeg') }}
       - name: Install Blood
         run: |
           curl -fsSL "https://github.com/anomalyco/blood/raw/v$BLOOD_VERSION/tools/install/install.sh" | sh -s -- --version "$BLOOD_VERSION"
@@ -28,7 +28,7 @@ jobs:
       - run: blood pkg fetch
       - name: Build FFmpeg and put it where Homebrew would
         run: |
-          scripts/ffmpeg-macos
+          scripts/ffmpeg
           ln -sfn "$PWD"/out/ffmpeg/include/* /opt/homebrew/include/
           ln -sfn "$PWD"/out/ffmpeg/lib/lib* /opt/homebrew/lib/
       - name: Search, play a song and unlock Premium

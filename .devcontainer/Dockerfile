@@ -24,9 +24,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libharfbuzz-dev \
     libfontconfig-dev \
     libdbus-1-dev \
+    libgnutls28-dev \
     mesa-vulkan-drivers \
     libvulkan1 \
     unzip \
+    dpkg-dev \
+    make \
+    nasm \
+    patchelf \
     python3 \
     python3-pip \
     python3-gi \
@@ -37,7 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -sf /usr/bin/clang++-19 /usr/local/bin/clang++ \
     && ln -sf /usr/bin/lld-19 /usr/local/bin/lld \
     && mkdir -p /tmp/wgpu \
-    && curl -fsSL https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip -o /tmp/wgpu/wgpu.zip \
+    && curl -fsSL "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-$(uname -m)-release.zip" -o /tmp/wgpu/wgpu.zip \
     && unzip -q /tmp/wgpu/wgpu.zip -d /tmp/wgpu \
     && mkdir -p /usr/local/include/webgpu /usr/local/lib \
     && cp /tmp/wgpu/include/webgpu/*.h /usr/local/include/webgpu/ \

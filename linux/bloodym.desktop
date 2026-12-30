@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Bloodym
+Comment=YouTube Music without the browser
+Exec=bloodym-gui
+Icon=bloodym
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=bloodym-gui
