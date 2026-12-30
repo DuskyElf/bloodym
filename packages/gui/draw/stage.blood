@@ -7,7 +7,7 @@ pub fn State.stage_wide(s: State) -> bool { s.staged() && s.w >= STAGE_WIDE }
 
 pub fn State.stage_side_w(s: State) -> f32 { std.f32.round(s.w * 0.5) - 32.0 }
 
-priv fn State.stage_main_w(s: State) -> f32 { if s.w >= STAGE_WIDE { s.w - s.stage_side_w() - 32.0 } else { s.w } }
+fn State.stage_main_w(s: State) -> f32 { if s.w >= STAGE_WIDE { s.w - s.stage_side_w() - 32.0 } else { s.w } }
 
 priv fn State.stage_art(s: State) -> f32 {
     let tall = s.main_h() - STAGE_TOP - 172.0
@@ -31,7 +31,7 @@ fn draw_stage(mut v: ui.View<Msg>, look: Covers, s: State, risen: f32) {
             draw_stage_parts(mut v, look, s, sh)
             draw_stage_head(mut v, look)
         }
-        if !s.reads() { rolls(mut v) { dy => .RightScroll(dy) } }
+        if s.reads() { v.on_input { move e => menu_press(e) ?? .Pass } } else { rolls(mut v) { dy => .RightScroll(dy) } }
     }
 }
 
@@ -77,7 +77,7 @@ priv fn draw_stage_side(mut v: ui.View<Msg>, look: Covers, s: State, sh: Shades)
 }
 
 priv fn draw_stage_list(mut v: ui.View<Msg>, look: Covers, s: State) {
-    let next = s.core.queue.upcoming(500)
+    let next = s.lines_shown()
     v.row("next", ui.Box { h: px(48.0), align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
         line(mut v, "t", if next.is_empty() { "Nothing after this" } else { "Up next" }, .Fill, type_of(20.0, HALF, TEXT))
     }

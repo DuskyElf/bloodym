@@ -1,0 +1,96 @@
+namespace gui
+
+@derive(Copy, Eq)
+pub struct Aim { pub song: u32, pub line: Option<u64> = .None }
+
+@derive(Copy, Eq)
+pub struct Carry { pub song: u32, pub from: u64, pub to: u64 }
+
+pub fn State.aim_at(s: State, x: f32, y: f32) -> Option<Aim> {
+    if y >= s.main_h() { return if x < s.bar_sides().0 { s.now_aim() } else { .None } }
+    if s.staged() { return s.stage_aim(x, y) }
+    let page_x = x - s.side_w()
+    if page_x < 0.0 { return .None }
+    if page_x < s.main_w() { s.page_aim(page_x, y) } else { s.panel_aim(y) }
+}
+
+priv fn State.now_aim(s: State) -> Option<Aim> {
+    let .Some(song) = s.core.play.track else { return .None }
+    .Some(Aim { song })
+}
+
+priv fn State.stage_aim(s: State, x: f32, y: f32) -> Option<Aim> {
+    if y < STAGE_TOP { return .None }
+    if !s.stage_wide() || x < s.stage_main_w() { return s.now_aim() }
+    if s.shows_words() { .None } else { s.line_aim(y) }
+}
+
+priv fn State.panel_aim(s: State, y: f32) -> Option<Aim> {
+    if s.panel() != .Queue || y < TOP_H { return .None }
+    if y < QUEUE_TOP - 54.0 { s.now_aim() } else { s.line_aim(y) }
+}
+
+priv fn State.line_aim(s: State, y: f32) -> Option<Aim> {
+    if y < s.queue_top() { return .None }
+    let line = ((y - s.queue_top() + std.f32.min(s.right_off, s.right_most())) / QUEUE_ROW).to_u64()
+    s.aim_of_line(line)
+}
+
+pub fn State.aim_of_line(s: State, line: u64) -> Option<Aim> {
+    let up = s.core.queue.upcoming(line + 1)
+    if line < up.len() { .Some(Aim { song: up[line], line: .Some(line) }) } else { .None }
+}
+
+priv fn State.page_aim(s: State, x: f32, y: f32) -> Option<Aim> {
+    if y < TOP_H { return .None }
+    let rows = s.rows()
+    let page = s.page(rows.len())
+    let deep = y + s.off
+    if s.page_has_top_rack() && deep < page.hero + s.top_rack_h() { return s.rack_aim(0, x, deep - page.hero) }
+    let below = deep - page.top_of_row(0)
+    if below < 0.0 { return .None }
+    let i = (below / ROW).to_u64()
+    if i < rows.len() { .Some(Aim { song: rows[i] }) } else { s.racks_aim(page, x, deep - page.top_of_row(page.rows)) }
+}
+
+priv fn State.page_has_top_rack(s: State) -> bool { s.core.page == .Search && !s.core.lib.found.is_empty() }
+
+priv fn State.racks_aim(s: State, page: Page, x: f32, y: f32) -> Option<Aim> {
+    let left = y
+    for k in 0..page.racks.len() {
+        if left < page.racks[k] { return s.rack_aim(s.rack_index(k), x, left) }
+        left -= page.racks[k]
+    }
+    .None
+}
+
+priv fn State.rack_aim(s: State, i: u64, x: f32, y: f32) -> Option<Aim> {
+    let shelf = s.shelf(i)
+    let r = s.reel(shelf.shape, shelf.items.len())
+    let .Some(at) = r.item_at(s.slide_of(s.rack_key(i), r), x - MARGIN, y - RACK_HEAD) else { return .None }
+    if shelf.items[at] is .Song(song) { .Some(Aim { song }) } else { .None }
+}
+
+pub fn Reel.item_at(r: Reel, off: f32, x: f32, y: f32) -> Option<u64> {
+    if x < 0.0 || y < 0.0 || x >= r.across.to_f32() * r.step() { return .None }
+    let place = x / r.step() + off
+    let (col, row) = (place.to_u64(), (y / r.cell_h).to_u64())
+    if row >= r.deep || (place - col.to_f32()) * r.step() > r.cell_w { return .None }
+    r.item(col, row)
+}
+
+pub fn State.picked_aim(s: State) -> Option<Aim> {
+    let rows = s.rows()
+    if s.picked && s.core.selected < rows.len() { .Some(Aim { song: rows[s.core.selected] }) } else { s.now_aim() }
+}
+
+pub fn State.picked_place(s: State) -> (f32, f32) {
+    if !s.picked || s.staged() { return (24.0, s.main_h()) }
+    (s.side_w() + s.main_w() * 0.4, s.page(s.rows().len()).top_of_row(s.core.selected) - s.off + ROW * 0.5)
+}
+
+pub fn State.line_id(s: State, line: u64) -> ui.Id {
+    let window = ui.key("window")
+    let panel = if s.staged() { window.child("stage").child("in").child("parts").child("side") } else { window.child("all").child("up").child("right") }
+    panel.child("rows").index(line)
+}

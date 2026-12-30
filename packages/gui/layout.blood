@@ -165,6 +165,10 @@ pub fn State.shelf(s: State, i: u64) -> view core.Shelf from { s } {
     if s.core.page == .Search { s.core.lib.found[i] } else { s.core.lib.shelves[i] }
 }
 
+pub fn State.rack_index(s: State, k: u64) -> u64 { if s.core.page == .Search { k + 1 } else { k } }
+
+pub fn State.rack_key(s: State, i: u64) -> str { if s.core.page == .Search { "$FOUND$i" } else { "$i" } }
+
 pub fn State.side_most(s: State) -> f32 {
     let all = s.library_things().len().to_f32() * SIDE_ROW + 12.0
     std.f32.max(all - s.side_view(), 0.0)
@@ -173,7 +177,7 @@ pub fn State.side_most(s: State) -> f32 {
 pub fn State.queue_top(s: State) -> f32 { if s.staged() { STAGE_TOP + 48.0 } else { QUEUE_TOP } }
 
 pub fn State.right_most(s: State) -> f32 {
-    let all = s.queue_top() + s.core.queue.upcoming(500).len().to_f32() * QUEUE_ROW + 24.0
+    let all = s.queue_top() + std.num.min(s.core.queue.lines(), 500u64).to_f32() * QUEUE_ROW + 24.0
     std.f32.max(all - s.main_h(), 0.0)
 }
 
