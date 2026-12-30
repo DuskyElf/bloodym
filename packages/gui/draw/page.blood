@@ -75,9 +75,9 @@ priv fn draw_other(mut v: ui.View<Msg>, look: Covers, s: State, page: Page, b: u
 }
 
 priv fn draw_above(mut v: ui.View<Msg>, look: Covers, s: State, page: Page) {
-    if !s.found().is_empty() {
-        let tall = page.head - if page.rows == 0 { 0.0 } else { HEAD }
-        v.col("top", ui.Box { h: px(tall), pad: ui.Insets.xy(MARGIN, 0.0) }) { v => draw_rack(mut v, look, s, 0) }
+    let tall = s.top_rack_h()
+    if tall > 0.0 {
+        v.col("top", ui.Box { h: px(tall), pad: ui.Insets.xy(MARGIN, 0.0) }) { v => if !s.core.lib.found.is_empty() { draw_rack(mut v, look, s, 0) } }
     }
     if page.rows > 0 { v.col("names", fill_v(HEAD)) { v => draw_titles(mut v, look, s) } }
 }
@@ -136,7 +136,7 @@ priv fn draw_deeds(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>) 
 
 priv fn State.bare_words(s: State) -> (str, str, str) {
     match s.core.page {
-        .Search => if s.core.query.is_empty() { ("Search", "search", "Any song, artist or album on YouTube Music") } else { ("Search", "search", if s.found().is_empty() { "Nothing found for “${s.core.query}”" } else { "No songs, but see below" }) }
+        .Search => if s.core.query.is_empty() { ("Search", "search", "Any song, artist or album on YouTube Music") } else { ("Search", "search", if s.core.lib.found.is_empty() { "Nothing found for “${s.core.query}”" } else { "No songs, but see below" }) }
         .Liked => ("Liked Songs", "hollow", s.likes_note())
         _ => (s.core.page_title(), "note", "Nothing in here yet")
     }

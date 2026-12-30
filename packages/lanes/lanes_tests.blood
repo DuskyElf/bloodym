@@ -86,3 +86,22 @@ test "a changed search and home are named, a playlist cut short is told and aske
         assert desk.open("PL1") == [core.Msg.MixLoaded { id: "PL1", tracks: [] }]
     }
 }
+
+test "only the newest query is looked up, and a broken answer still ends the wait and is told" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Unseen, http.Client.Stub(.empty()) } {
+        answer("search", "renamed_sections")
+        let queries = std.sync.Channel.unbounded<str>()
+        let inbox = std.sync.Channel.unbounded<core.Msg>()
+        let _ = queries.try_send("mo")
+        let _ = queries.try_send("moon")
+        std.sync.Channel.close(queries)
+        catalog_worker(queries, inbox)
+        let news: Vec<core.Msg> = []
+        let _ = inbox.drain(mut news)
+        assert news.len() == 2
+        assert news[0] is .SearchFound { query, shelves } && query == "moon" && shelves.is_empty()
+        assert warns_of(news[1], "could not read")
+        std.sync.Channel.release(move queries)
+        std.sync.Channel.release(move inbox)
+    }
+}

@@ -336,6 +336,7 @@ priv fn set_query(mut s: State, move text: str) {
     s.lib.found = []
     s.selected = 0
     s.searching = false
+    s.finding = false
 }
 
 priv fn submit_search(mut s: State, move q: str) {
@@ -345,6 +346,7 @@ priv fn submit_search(mut s: State, move q: str) {
     s.palette = .None
     if s.query.is_empty() { return }
     s.searching = true
+    s.finding = true
     s.asks.push(.Search { query: s.query.clone() })
 }
 
@@ -388,6 +390,7 @@ priv fn on_search_loaded(mut s: State, move query: str, move tracks: Vec<Track>)
 
 priv fn on_search_found(mut s: State, move query: str, move feeds: Vec<Feed>) {
     if query != s.query { return }
+    s.finding = false
     s.lib.found = []
     for feed in move feeds {
         let Feed { title, note, shape, picks } = move feed
@@ -504,11 +507,17 @@ priv fn on_stream_failed(mut s: State, track_idx: u32, move reason: str) {
 
 priv fn on_worker_net(mut s: State, move msg: Msg) {
     match move msg {
+        .NextLoaded { video_id, tracks } => on_next_loaded(mut s, video_id, move tracks)
+        .LyricsLoaded { result } => on_lyrics_loaded(mut s, move result)
+        other => on_search_news(mut s, move other)
+    }
+}
+
+priv fn on_search_news(mut s: State, move msg: Msg) {
+    match move msg {
         .SearchLoaded { query, tracks } => on_search_loaded(mut s, move query, move tracks)
         .SearchFailed(query) => on_search_failed(mut s, query)
         .SearchFound { query, shelves } => on_search_found(mut s, move query, move shelves)
-        .NextLoaded { video_id, tracks } => on_next_loaded(mut s, video_id, move tracks)
-        .LyricsLoaded { result } => on_lyrics_loaded(mut s, move result)
         other => on_cards(mut s, move other)
     }
 }

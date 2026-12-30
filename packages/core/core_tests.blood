@@ -525,3 +525,21 @@ test "a refused heart goes back to what the account confirmed, and only the newe
     on(mut s, .LikeSaved { video_id: "a", liked: true, ok: false })
     assert !s.lib.is_liked(idx)
 }
+
+priv fn found_feed() -> Feed {
+    Feed { title: "Artists and albums", shape: .Cards, picks: [.Card(Card { id: "UC1", title: "Velvet Harbor" })] }
+}
+
+test "artists and albums are awaited until the active query is answered, even with nothing" {
+    let s = State {}
+    on(mut s, .SubmitSearch("a"))
+    on(mut s, .SubmitSearch("ab"))
+    on(mut s, .SearchFound { query: "a", shelves: [found_feed()] })
+    assert s.finding && s.lib.found.is_empty()
+    on(mut s, .SearchFound { query: "ab", shelves: [found_feed()] })
+    assert !s.finding && s.lib.found.len() == 1 && s.lib.found[0].items.len() == 1
+    on(mut s, .SubmitSearch("abc"))
+    assert s.finding && s.lib.found.is_empty()
+    on(mut s, .SearchFound { query: "abc", shelves: [] })
+    assert !s.finding
+}
