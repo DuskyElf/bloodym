@@ -24,9 +24,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libharfbuzz-dev \
     libfontconfig-dev \
     libdbus-1-dev \
+    libgnutls28-dev \
     mesa-vulkan-drivers \
     libvulkan1 \
     unzip \
+    dpkg-dev \
+    make \
+    nasm \
+    patchelf \
     python3 \
     python3-pip \
     python3-gi \

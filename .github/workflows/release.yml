@@ -24,7 +24,7 @@ jobs:
       - run: blood pkg fetch
       - name: Build FFmpeg and put it where Homebrew would
         run: |
-          scripts/ffmpeg-macos
+          scripts/ffmpeg
           ln -sfn "$PWD"/out/ffmpeg/include/* /opt/homebrew/include/
           ln -sfn "$PWD"/out/ffmpeg/lib/lib* /opt/homebrew/lib/
       - name: Load the signing certificate and the notary key
@@ -67,3 +67,26 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --draft --title "Bloodym ${GITHUB_REF_NAME#v}" --verify-tag --generate-notes
           [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ]
           gh release upload "$GITHUB_REF_NAME" Bloodym.dmg Bloodym.dmg.sha256 ffmpeg/ffmpeg-*.tar.xz --clobber
+
+  linux:
+    needs: mac
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the dev container
+        run: docker build -t bloodym-dev .devcontainer
+      - name: Build the package with our own FFmpeg
+        run: |
+          docker run --rm --user root -e HOME=/home/ubuntu -e VERSION="${GITHUB_REF_NAME#v}" -v "$PWD:/work" -w /work bloodym-dev \
+            bash -ec 'blood pkg fetch
+              scripts/ffmpeg
+              ln -sfn "$PWD"/out/ffmpeg/include/* /usr/local/include/
+              ln -sfn "$PWD"/out/ffmpeg/lib/lib* /usr/local/lib/
+              scripts/package-linux'
+      - name: Add it to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ]
+          gh release upload "$GITHUB_REF_NAME" out/Bloodym.deb --clobber

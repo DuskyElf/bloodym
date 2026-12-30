@@ -25,7 +25,7 @@ ICONS=out/bloodym.iconset
 FFMPEG="$PWD/out/ffmpeg"
 
 scripts/test-macos
-scripts/ffmpeg-macos
+scripts/ffmpeg
 
 rm -rf "$STAGE" "$ICONS"
 mkdir -p "$BIN" "$RES" "$ICONS"
