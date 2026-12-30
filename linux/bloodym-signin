@@ -60,7 +60,6 @@ def run_window():
     from gi.repository import GLib, Gtk, WebKit2
     from urllib.parse import urlsplit
 
-    # leave together with the app
     ctypes.CDLL(None).prctl(1, signal.SIGTERM)
     done = {"code": 1}
 
