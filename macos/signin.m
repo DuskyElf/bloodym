@@ -98,20 +98,19 @@ static NSString *session_from(NSArray<NSHTTPCookie *> *cookies) {
     dispatch_resume(self.parent);
 }
 
-- (void)standOver:(NSRunningApplication *)front {
-    pid_t pid = front.processIdentifier;
-    BOOL ours = pid == getppid() || pid == getpid();
+- (void)stayWithParent {
+    pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    BOOL ours = front == getppid() || front == getpid();
     self.window.level = ours ? NSFloatingWindowLevel : NSNormalWindowLevel;
-    if (pid != getppid()) return;
+    if (!ours) return;
     [NSApp unhideWithoutActivation];
     [self.window orderFrontRegardless];
 }
 
 - (void)followParent {
     NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
-    [center addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-        [self standOver:note.userInfo[NSWorkspaceApplicationKey]];
-    }];
+    for (NSNotificationName name in @[NSWorkspaceDidActivateApplicationNotification, NSWorkspaceActiveSpaceDidChangeNotification])
+        [center addObserver:self selector:@selector(stayWithParent) name:name object:nil];
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
