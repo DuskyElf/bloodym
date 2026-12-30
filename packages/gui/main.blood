@@ -16,7 +16,7 @@ priv fn font_dir() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
 
 priv fn helper_path(name: str) -> str needs { std.sys.Fs, std.sys.Process } {
     let path = "${exe_dir()}/$name"
-    if on_mac() && (std.sys.Fs.exists(path) ?? false) { path } else { "" }
+    if (on_mac() || name == "bloodym-signin") && (std.sys.Fs.exists(path) ?? false) { path } else { "" }
 }
 
 priv fn config_dir() -> str needs { std.sys.Env } {
