@@ -38,6 +38,7 @@
 #define BYM_AT_END 1
 #define BYM_CUT_OFF 2
 #define BYM_BROKEN 3
+#define BYM_GO_ON 4
 #define BYM_PCM_SAMPLES 8192
 #define BYM_BAD_PACKETS 50
 #define BYM_SILENCE_US "10000000"
@@ -51,6 +52,10 @@
 #define BYM_FAILURE_OUTPUT 3
 
 typedef struct {
+    BymEngine *engine;
+    uint64_t track;
+    atomic_int ahead;
+    atomic_int dropped;
     AVFormatContext *fmt;
     BymChunkIo *chunk;
     AVCodecContext *dec;
@@ -70,11 +75,20 @@ typedef struct {
 
 struct BymEngine {
     pthread_t thread;
+    pthread_t preparer;
     pthread_mutex_t mu;
     pthread_cond_t cv;
     pthread_rwlock_t sink_rw;
     BymSink *sink;
-    BymChunkIo *active_chunk;
+    DecodeCtx *cur;
+    DecodeCtx *tail;
+    DecodeCtx *next;
+    int32_t next_ready;
+    int32_t has_next_job;
+    uint64_t next_track;
+    char next_url[BYM_URL_CAP];
+    char next_agent[BYM_UA_CAP];
+    uint64_t track;
     int32_t null_output;
     int32_t has_job;
     int32_t busy;
@@ -116,7 +130,9 @@ static int32_t has_seek(BymEngine *e) {
 }
 
 static int is_interrupted(void *opaque) {
-    BymEngine *e = (BymEngine *)opaque;
+    DecodeCtx *c = (DecodeCtx *)opaque;
+    BymEngine *e = c->engine;
+    if (atomic_load(&c->ahead)) return atomic_load(&c->dropped);
     return is_aborted(e) || (atomic_load(&e->opened) && has_seek(e));
 }
 
@@ -159,10 +175,18 @@ static void wake_sink(BymEngine *e) {
     pthread_rwlock_unlock(&e->sink_rw);
 }
 
-static void set_active_chunk(BymEngine *e, BymChunkIo *chunk) {
-    pthread_mutex_lock(&e->mu);
-    e->active_chunk = chunk;
-    pthread_mutex_unlock(&e->mu);
+static void poke_source(DecodeCtx *c) {
+    if (c && c->chunk) bym_chunk_io_poke(c->chunk);
+}
+
+static void drop_next(BymEngine *e) {
+    e->has_next_job = 0;
+    e->next_ready = 0;
+    e->next_track = 0;
+    if (!e->next) return;
+    atomic_store(&e->next->dropped, 1);
+    poke_source(e->next);
+    pthread_cond_broadcast(&e->cv);
 }
 
 static void close_sink(BymEngine *e) {
@@ -208,7 +232,8 @@ static void replay_from(BymEngine *e, int64_t ms) {
     pthread_mutex_unlock(&e->mu);
 }
 
-static int32_t recover_output(BymEngine *e, DecodeCtx *c) {
+static int32_t recover_output(BymEngine *e) {
+    DecodeCtx *c = e->tail ? e->tail : e->cur;
     close_sink(e);
     if (llabs(c->heard_ms - c->lost_ms) >= BYM_OUTPUT_PROVEN_MS) c->output_tries = 0;
     c->lost_ms = c->heard_ms;
@@ -217,9 +242,8 @@ static int32_t recover_output(BymEngine *e, DecodeCtx *c) {
     return 0;
 }
 
-static void free_decode_ctx(BymEngine *e, DecodeCtx *c) {
-    atomic_store(&e->opened, 0);
-    set_active_chunk(e, NULL);
+static void free_source(DecodeCtx *c) {
+    if (!c) return;
     free(c->pcm);
     av_frame_free(&c->frame);
     av_packet_free(&c->pkt);
@@ -227,7 +251,7 @@ static void free_decode_ctx(BymEngine *e, DecodeCtx *c) {
     avcodec_free_context(&c->dec);
     avformat_close_input(&c->fmt);
     bym_chunk_io_close(c->chunk);
-    memset(c, 0, sizeof(*c));
+    free(c);
 }
 
 static AVDictionary *build_probe_opts(void) {
@@ -250,28 +274,30 @@ static AVDictionary *build_open_opts(const char *url, const char *ua) {
     return opts;
 }
 
-static int32_t open_chunked(BymEngine *e, DecodeCtx *c, const char *url, const char *ua) {
-    c->chunk = bym_chunk_io_open(url, ua, (AVIOInterruptCB){ is_interrupted, e }, &c->fmt);
-    if (!c->chunk) return AVERROR(ENOMEM);
-    set_active_chunk(e, c->chunk);
+static int32_t open_chunked(DecodeCtx *c, const char *url, const char *ua) {
+    BymChunkIo *chunk = bym_chunk_io_open(url, ua, (AVIOInterruptCB){ is_interrupted, c }, &c->fmt);
+    if (!chunk) return AVERROR(ENOMEM);
+    pthread_mutex_lock(&c->engine->mu);
+    c->chunk = chunk;
+    pthread_mutex_unlock(&c->engine->mu);
     AVDictionary *opts = build_probe_opts();
     int32_t rc = avformat_open_input(&c->fmt, NULL, NULL, &opts);
     av_dict_free(&opts);
     return rc;
 }
 
-static int32_t open_direct(BymEngine *e, DecodeCtx *c, const char *url, const char *ua) {
+static int32_t open_direct(DecodeCtx *c, const char *url, const char *ua) {
     c->fmt = avformat_alloc_context();
     if (!c->fmt) return AVERROR(ENOMEM);
-    c->fmt->interrupt_callback = (AVIOInterruptCB){ is_interrupted, e };
+    c->fmt->interrupt_callback = (AVIOInterruptCB){ is_interrupted, c };
     AVDictionary *opts = build_open_opts(url, ua);
     int rc = avformat_open_input(&c->fmt, url, NULL, &opts);
     av_dict_free(&opts);
     return rc;
 }
 
-static int32_t open_input_fmt(BymEngine *e, DecodeCtx *c, const char *url, const char *ua) {
-    int32_t rc = bym_needs_chunk_io(url) ? open_chunked(e, c, url, ua) : open_direct(e, c, url, ua);
+static int32_t open_input_fmt(DecodeCtx *c, const char *url, const char *ua) {
+    int32_t rc = bym_needs_chunk_io(url) ? open_chunked(c, url, ua) : open_direct(c, url, ua);
     return rc < 0 ? rc : avformat_find_stream_info(c->fmt, NULL);
 }
 
@@ -311,10 +337,19 @@ static int32_t alloc_decode_buffers(DecodeCtx *c) {
     return (c->pkt && c->frame && c->pcm) ? 0 : -1;
 }
 
-static int32_t init_decode_ctx(BymEngine *e, DecodeCtx *c, const char *url, const char *ua) {
-    memset(c, 0, sizeof(*c));
+static DecodeCtx *new_source(BymEngine *e, uint64_t track, int32_t ahead) {
+    DecodeCtx *c = (DecodeCtx *)calloc(1, sizeof(*c));
+    if (!c) return NULL;
+    c->engine = e;
+    c->track = track;
+    atomic_init(&c->ahead, ahead);
+    atomic_init(&c->dropped, 0);
+    return c;
+}
+
+static int32_t open_source(DecodeCtx *c, const char *url, const char *ua) {
     if (alloc_decode_buffers(c) < 0) return BYM_FAILURE_DECODE;
-    int32_t rc = open_input_fmt(e, c, url, ua);
+    int32_t rc = open_input_fmt(c, url, ua);
     if (rc < 0) return open_failure(c, rc);
     return open_decoder(c) < 0 || open_resampler(c) < 0 ? BYM_FAILURE_DECODE : BYM_FAILURE_NONE;
 }
@@ -337,7 +372,7 @@ static int32_t write_pcm(BymEngine *e, DecodeCtx *c, int32_t frames) {
     if (e->null_output) return 0;
     if (bym_sink_write(e->sink, c->pcm, frames, NULL, 0) == 0) return 0;
     if (has_seek(e)) return 0;
-    return is_aborted(e) ? -1 : recover_output(e, c);
+    return is_aborted(e) ? -1 : recover_output(e);
 }
 
 static int64_t frame_start_us(DecodeCtx *c, AVFrame *f) {
@@ -357,11 +392,37 @@ static int32_t is_before_target(DecodeCtx *c) {
     return 0;
 }
 
-static void publish_heard(BymEngine *e, DecodeCtx *c, int64_t ms) {
-    if (ms > c->heard_ms) c->heard_ms = ms;
+static int64_t duration_ms(DecodeCtx *c) {
+    int64_t us = c->fmt->duration;
+    return us != AV_NOPTS_VALUE && us > 0 ? us / 1000 : 0;
+}
+
+static void show_next(BymEngine *e) {
+    e->track = e->cur->track;
+    atomic_store(&e->dur_ms, duration_ms(e->cur));
+    bump_state(e, atomic_load(&e->state));
+}
+
+static int32_t publish_place(BymEngine *e, DecodeCtx *heard) {
     pthread_mutex_lock(&e->mu);
-    if (!e->has_job && !has_seek(e)) atomic_store(&e->pos_ms, c->heard_ms);
+    int32_t shown = !e->has_job && !has_seek(e);
+    int32_t crossed = shown && e->tail && heard == e->cur;
+    if (shown) atomic_store(&e->pos_ms, heard->heard_ms);
+    if (crossed) show_next(e);
     pthread_mutex_unlock(&e->mu);
+    return crossed;
+}
+
+static void publish_heard(BymEngine *e, DecodeCtx *c, int64_t ms) {
+    DecodeCtx *heard = c;
+    if (e->tail && ms < 0) {
+        heard = e->tail;
+        ms += heard->end_ms;
+    }
+    if (ms > heard->heard_ms) heard->heard_ms = ms;
+    if (!publish_place(e, heard)) return;
+    free_source(e->tail);
+    e->tail = NULL;
 }
 
 static int32_t play_frame(BymEngine *e, DecodeCtx *c) {
@@ -421,15 +482,30 @@ static void clear_pb_error(AVFormatContext *fmt) {
     fmt->pb->eof_reached = 0;
 }
 
-static void handle_seek(BymEngine *e, DecodeCtx *c) {
+static void return_to_tail(BymEngine *e) {
+    if (!e->tail) return;
+    DecodeCtx *early = e->cur;
+    pthread_mutex_lock(&e->mu);
+    e->cur = e->tail;
+    if (e->next_track == early->track) e->has_next_job = 1;
+    pthread_cond_broadcast(&e->cv);
+    pthread_mutex_unlock(&e->mu);
+    e->tail = NULL;
+    free_source(early);
+}
+
+static void handle_seek(BymEngine *e) {
     int64_t target = take_seek(e);
     if (target < 0) return;
+    return_to_tail(e);
+    DecodeCtx *c = e->cur;
     bym_sink_flush(e->sink);
     clear_pb_error(c->fmt);
     AVStream *st = c->fmt->streams[c->stream_idx];
     int64_t ts = av_rescale_q(target, (AVRational){1, 1000}, st->time_base);
     if (av_seek_frame(c->fmt, c->stream_idx, ts, AVSEEK_FLAG_BACKWARD) >= 0) {
         avcodec_flush_buffers(c->dec);
+        swr_init(c->swr);
         c->skip_to_ms = target;
         c->end_ms = target;
         c->heard_ms = target;
@@ -461,19 +537,38 @@ static int32_t step_packet(BymEngine *e, DecodeCtx *c) {
     return res;
 }
 
-static void record_duration(BymEngine *e, DecodeCtx *c) {
-    if (c->fmt->duration != AV_NOPTS_VALUE && c->fmt->duration > 0) {
-        atomic_store(&e->dur_ms, c->fmt->duration / 1000);
+static int32_t drain_resampler(BymEngine *e, DecodeCtx *c) {
+    uint8_t *out_planes[1] = { (uint8_t *)c->pcm };
+    int32_t frames = 0;
+    while (!has_seek(e) && (frames = swr_convert(c->swr, out_planes, BYM_PCM_SAMPLES, NULL, 0)) > 0) {
+        if (write_pcm(e, c, frames) < 0) return -1;
     }
+    return 0;
 }
 
-static int32_t play_out(BymEngine *e, DecodeCtx *c) {
+static int32_t write_last_frames(BymEngine *e, DecodeCtx *c) {
     avcodec_send_packet(c->dec, NULL);
-    if (drain_frames(e, c) < 0) return -1;
-    if (has_seek(e)) return 0;
+    return drain_frames(e, c) < 0 ? -1 : drain_resampler(e, c);
+}
+
+static int32_t take_next(BymEngine *e) {
+    pthread_mutex_lock(&e->mu);
+    int32_t ready = e->next_ready && !e->tail && !is_sink_interrupted(e);
+    if (ready) {
+        atomic_store(&e->next->ahead, 0);
+        e->tail = e->cur;
+        e->cur = e->next;
+        e->next = NULL;
+        e->next_ready = 0;
+    }
+    pthread_mutex_unlock(&e->mu);
+    return ready;
+}
+
+static int32_t play_out(BymEngine *e, int32_t done) {
     bym_sink_drain(e->sink);
-    if (!is_aborted(e)) publish_heard(e, c, c->end_ms);
-    return 0;
+    if (!is_aborted(e)) publish_heard(e, e->cur, e->cur->end_ms);
+    return has_seek(e) ? BYM_GO_ON : done;
 }
 
 static void finish_track(BymEngine *e, int32_t done) {
@@ -483,26 +578,31 @@ static void finish_track(BymEngine *e, int32_t done) {
     else if (done == BYM_BROKEN) record_error(e, BYM_FAILURE_DECODE, "audio could not be decoded");
 }
 
-static int32_t decode_loop(BymEngine *e, DecodeCtx *ctx) {
+static int32_t decode_loop(BymEngine *e) {
     int32_t done = 0;
     while (!done && !is_aborted(e)) {
-        if (wait_while_paused(e, ctx)) break;
-        handle_seek(e, ctx);
-        done = step_packet(e, ctx);
+        if (wait_while_paused(e, e->cur)) break;
+        handle_seek(e);
+        done = step_packet(e, e->cur);
         if (done > 0 && has_seek(e)) done = 0;
     }
     return done;
 }
 
-static int32_t play_once(BymEngine *e, DecodeCtx *c) {
-    int32_t done = decode_loop(e, c);
-    if (done <= 0 || is_aborted(e)) return done;
-    return play_out(e, c) < 0 ? -1 : done;
+static int32_t goes_on(BymEngine *e, int32_t done) {
+    return has_seek(e) || (done == BYM_AT_END && take_next(e));
 }
 
-static int32_t play_track(BymEngine *e, DecodeCtx *c) {
-    int32_t done = play_once(e, c);
-    while (done > 0 && !is_aborted(e) && has_seek(e)) done = play_once(e, c);
+static int32_t play_once(BymEngine *e) {
+    int32_t done = decode_loop(e);
+    if (done <= 0 || is_aborted(e)) return done;
+    if (write_last_frames(e, e->cur) < 0) return -1;
+    return goes_on(e, done) ? BYM_GO_ON : play_out(e, done);
+}
+
+static int32_t play_track(BymEngine *e) {
+    int32_t done = play_once(e);
+    while (done == BYM_GO_ON && !is_aborted(e)) done = play_once(e);
     return done;
 }
 
@@ -514,19 +614,35 @@ static void mark_idle(BymEngine *e) {
     pthread_mutex_unlock(&e->mu);
 }
 
-static void run_track(BymEngine *e, const char *url, const char *ua) {
-    DecodeCtx ctx;
+static void set_current(BymEngine *e, DecodeCtx *c) {
+    pthread_mutex_lock(&e->mu);
+    e->cur = c;
+    pthread_mutex_unlock(&e->mu);
+}
+
+static void close_track(BymEngine *e) {
+    DecodeCtx *last = e->cur;
     atomic_store(&e->opened, 0);
-    int32_t failure = init_decode_ctx(e, &ctx, url, ua);
+    set_current(e, NULL);
+    free_source(last);
+    free_source(e->tail);
+    e->tail = NULL;
+}
+
+static void run_track(BymEngine *e, const char *url, const char *ua) {
+    atomic_store(&e->opened, 0);
+    DecodeCtx *c = new_source(e, 0, 0);
+    set_current(e, c);
+    int32_t failure = c ? open_source(c, url, ua) : BYM_FAILURE_DECODE;
     if (failure != BYM_FAILURE_NONE) {
         record_error(e, failure, "ffmpeg open failed");
-    } else if (open_output(e, &ctx) == 0) {
+    } else if (open_output(e, c) == 0) {
         atomic_store(&e->opened, 1);
-        record_duration(e, &ctx);
+        atomic_store(&e->dur_ms, duration_ms(c));
         set_state(e, BYM_PLAYING);
-        finish_track(e, play_track(e, &ctx));
+        finish_track(e, play_track(e));
     }
-    free_decode_ctx(e, &ctx);
+    close_track(e);
     mark_idle(e);
 }
 
@@ -566,6 +682,71 @@ static void *worker_main(void *arg) {
     return NULL;
 }
 
+static int32_t has_dropped_next(BymEngine *e) {
+    return e->next && atomic_load(&e->next->dropped);
+}
+
+static int32_t await_next_job(BymEngine *e) {
+    pthread_mutex_lock(&e->mu);
+    while (!atomic_load(&e->quit_req) && !e->has_next_job && !has_dropped_next(e)) {
+        pthread_cond_wait(&e->cv, &e->mu);
+    }
+    pthread_mutex_unlock(&e->mu);
+    return !atomic_load(&e->quit_req);
+}
+
+static DecodeCtx *take_dropped(BymEngine *e) {
+    pthread_mutex_lock(&e->mu);
+    DecodeCtx *c = has_dropped_next(e) ? e->next : NULL;
+    if (c) e->next = NULL;
+    pthread_mutex_unlock(&e->mu);
+    return c;
+}
+
+static DecodeCtx *claim_next(BymEngine *e, char *url, char *ua) {
+    pthread_mutex_lock(&e->mu);
+    if (e->has_next_job && !e->next) {
+        e->next = new_source(e, e->next_track, 1);
+        copy_cstr(url, BYM_URL_CAP, e->next_url);
+        copy_cstr(ua, BYM_UA_CAP, e->next_agent);
+        e->has_next_job = 0;
+    }
+    DecodeCtx *c = e->next;
+    pthread_mutex_unlock(&e->mu);
+    return c;
+}
+
+static void settle_next(BymEngine *e, DecodeCtx *c, int32_t failure) {
+    pthread_mutex_lock(&e->mu);
+    if (failure != BYM_FAILURE_NONE) atomic_store(&c->dropped, 1);
+    e->next_ready = !atomic_load(&c->dropped);
+    pthread_cond_broadcast(&e->cv);
+    pthread_mutex_unlock(&e->mu);
+}
+
+static void *prepare_main(void *arg) {
+    BymEngine *e = (BymEngine *)arg;
+    char url[BYM_URL_CAP];
+    char ua[BYM_UA_CAP];
+    while (await_next_job(e)) {
+        free_source(take_dropped(e));
+        DecodeCtx *c = claim_next(e, url, ua);
+        if (c) settle_next(e, c, open_source(c, url, ua));
+    }
+    return NULL;
+}
+
+static int32_t start_threads(BymEngine *e) {
+    if (pthread_create(&e->thread, NULL, worker_main, e) != 0) return -1;
+    if (pthread_create(&e->preparer, NULL, prepare_main, e) == 0) return 0;
+    pthread_mutex_lock(&e->mu);
+    atomic_store(&e->quit_req, 1);
+    pthread_cond_broadcast(&e->cv);
+    pthread_mutex_unlock(&e->mu);
+    pthread_join(e->thread, NULL);
+    return -1;
+}
+
 BymEngine *bym_create(int32_t null_output) {
     av_log_set_level(AV_LOG_QUIET);
     avformat_network_init();
@@ -590,7 +771,7 @@ BymEngine *bym_create(int32_t null_output) {
     atomic_init(&e->frames_decoded, 0);
     atomic_init(&e->state_seq, 0);
     if (!null_output) bym_sink_warm();
-    if (pthread_create(&e->thread, NULL, worker_main, e) != 0) {
+    if (start_threads(e) < 0) {
         pthread_rwlock_destroy(&e->sink_rw);
         free(e);
         return NULL;
@@ -603,11 +784,14 @@ void bym_destroy(BymEngine *e) {
     atomic_store(&e->quit_req, 1);
     atomic_store(&e->stop_req, 1);
     pthread_mutex_lock(&e->mu);
-    if (e->active_chunk) bym_chunk_io_poke(e->active_chunk);
+    poke_source(e->cur);
+    drop_next(e);
     pthread_cond_broadcast(&e->cv);
     pthread_mutex_unlock(&e->mu);
     wake_sink(e);
     pthread_join(e->thread, NULL);
+    pthread_join(e->preparer, NULL);
+    free_source(e->next);
     pthread_rwlock_destroy(&e->sink_rw);
     pthread_cond_destroy(&e->cv);
     pthread_mutex_destroy(&e->mu);
@@ -625,10 +809,12 @@ int32_t bym_load(BymEngine *e, const char *url, const char *user_agent) {
     copy_cstr(e->url, BYM_URL_CAP, url);
     copy_cstr(e->user_agent, BYM_UA_CAP, user_agent);
     e->has_job = 1;
+    e->track = 0;
+    drop_next(e);
     e->generation += 1;
     atomic_store(&e->failure, BYM_FAILURE_NONE);
     bump_state(e, BYM_LOADING);
-    if (e->active_chunk) bym_chunk_io_poke(e->active_chunk);
+    poke_source(e->cur);
     pthread_mutex_unlock(&e->mu);
     wake_sink(e);
     return 0;
@@ -657,21 +843,38 @@ void bym_stop(BymEngine *e) {
     atomic_store(&e->stop_req, 1);
     atomic_store(&e->paused, 0);
     e->has_job = 0;
+    drop_next(e);
     atomic_store(&e->failure, BYM_FAILURE_NONE);
     if (!e->busy) bump_state(e, BYM_STOPPED);
     else pthread_cond_broadcast(&e->cv);
-    if (e->active_chunk) bym_chunk_io_poke(e->active_chunk);
+    poke_source(e->cur);
     pthread_mutex_unlock(&e->mu);
     wake_sink(e);
 }
 
-void bym_seek_ms(BymEngine *e, int64_t target_ms) {
-    if (!e || target_ms < 0) return;
+void bym_prepare(BymEngine *e, uint64_t track, const char *url, const char *user_agent) {
+    if (!e || !url) return;
     pthread_mutex_lock(&e->mu);
+    drop_next(e);
+    e->next_track = track;
+    copy_cstr(e->next_url, BYM_URL_CAP, url);
+    copy_cstr(e->next_agent, BYM_UA_CAP, user_agent);
+    e->has_next_job = url[0] != '\0';
+    pthread_cond_broadcast(&e->cv);
+    pthread_mutex_unlock(&e->mu);
+}
+
+static void request_seek(BymEngine *e, int64_t target_ms) {
     atomic_store(&e->seek_ms, target_ms);
     atomic_store(&e->pos_ms, target_ms);
-    if (e->active_chunk) bym_chunk_io_poke(e->active_chunk);
+    poke_source(e->cur);
     if (!atomic_load(&e->paused)) pthread_cond_broadcast(&e->cv);
+}
+
+void bym_seek_ms(BymEngine *e, uint64_t track, int64_t target_ms) {
+    if (!e || target_ms < 0) return;
+    pthread_mutex_lock(&e->mu);
+    if (track == e->track) request_seek(e, target_ms);
     pthread_mutex_unlock(&e->mu);
     wake_sink(e);
 }
@@ -683,24 +886,15 @@ void bym_set_volume(BymEngine *e, int32_t volume_pct, int32_t muted) {
     atomic_store(&e->muted, muted ? 1 : 0);
 }
 
-int32_t bym_state(BymEngine *e) {
-    return e ? atomic_load(&e->state) : BYM_STOPPED;
-}
-
-int32_t bym_failure(BymEngine *e) {
-    return e ? atomic_load(&e->failure) : BYM_FAILURE_NONE;
-}
-
-int64_t bym_pos_ms(BymEngine *e) {
-    return e ? atomic_load(&e->pos_ms) : 0;
-}
-
-int64_t bym_dur_ms(BymEngine *e) {
-    return e ? atomic_load(&e->dur_ms) : 0;
-}
-
-uint64_t bym_frames_decoded(BymEngine *e) {
-    return e ? atomic_load(&e->frames_decoded) : 0;
+void bym_snapshot(BymEngine *e, int64_t *out) {
+    pthread_mutex_lock(&e->mu);
+    out[BYM_SNAP_STATE] = atomic_load(&e->state);
+    out[BYM_SNAP_FAILURE] = atomic_load(&e->failure);
+    out[BYM_SNAP_POS] = atomic_load(&e->pos_ms);
+    out[BYM_SNAP_DUR] = atomic_load(&e->dur_ms);
+    out[BYM_SNAP_FRAMES] = (int64_t)atomic_load(&e->frames_decoded);
+    out[BYM_SNAP_TRACK] = (int64_t)e->track;
+    pthread_mutex_unlock(&e->mu);
 }
 
 uint64_t bym_state_seq(BymEngine *e) {

@@ -127,6 +127,14 @@ pub fn Queue.advance(mut q: Queue, manual: bool) -> Option<u32> {
     advance_list(mut q)
 }
 
+pub fn Queue.peek(q: Queue) -> Option<u32> {
+    if q.repeat == .One { return q.current() }
+    let up = q.upcoming(1)
+    if !up.is_empty() { return .Some(up[0]) }
+    if q.repeat != .All || !q.active || q.order.is_empty() { return .None }
+    .Some(q.items[q.order[0]])
+}
+
 pub fn Queue.skip_ahead(mut q: Queue, count: u64) -> Option<u32> {
     let last: Option<u32> = .None
     for _ in 0..count { last = q.advance(true) }

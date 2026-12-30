@@ -9,7 +9,7 @@ fn palette_field() -> ui.Id {
 }
 
 priv fn is_quiet_tick(s: core.State, msg: core.Msg) -> bool {
-    if msg is .AudioTick { status, .. } { status == s.play.status && status != .Ended } else { false }
+    if msg is .AudioTick { take, status, .. } { take == s.play.take && status == s.play.status && status != .Ended } else { false }
 }
 
 pub fn tell_core(mut s: State, move msg: core.Msg) {
@@ -137,6 +137,7 @@ priv fn play_from(mut s: State, key: str, move tracks: Vec<u32>, at: u64) {
 priv fn queue_more(mut s: State, tracks: Vec<core.Track>) {
     s.core.queue.extend([s.core.lib.intern(t.clone()) for t in tracks])
     core.prefetch_upcoming(mut s.core)
+    core.prepare_ahead(mut s.core)
 }
 
 priv fn rewind(mut s: State, msg: core.Msg) { if msg is .HomeLoaded { .. } && !s.core.is_late(msg) { s.unwind() } }
@@ -272,6 +273,7 @@ priv fn on_palette(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 priv fn enqueue(mut s: State, idx: u32) {
     s.core.queue.enqueue(idx)
     core.prefetch_upcoming(mut s.core)
+    core.prepare_ahead(mut s.core)
     forward_asks(mut s)
     s.core.toast = "Added to queue"
 }

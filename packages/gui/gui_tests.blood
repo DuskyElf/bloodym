@@ -1028,3 +1028,14 @@ test "changing display scale releases old sign textures" {
     let gone = look.rescale(2.0)
     assert(gone.len() == 1 && gone[0].raw == 7 && look.scale == 2.0)
 }
+
+test "a prepared song that starts to sound is told at once and shown as news" {
+    let h = lanes.Heard { take: 3, state: .Playing }
+    assert(h.hear(5) && h.take == 5 && !h.hear(5))
+    h.follow(.PlayUrl { take: 6, url: "", user_agent: "" })
+    assert(!h.hear(0) && h.take == 6)
+    let s = core.State {}
+    s.play.status = .Playing
+    assert(is_quiet_tick(s, .AudioTick { take: 0, status: .Playing, pos_ms: 0, dur_ms: 0 }))
+    assert(!is_quiet_tick(s, .AudioTick { take: 1, status: .Playing, pos_ms: 0, dur_ms: 0 }))
+}

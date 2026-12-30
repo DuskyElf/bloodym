@@ -181,17 +181,23 @@ void bym_sink_close(BymSink *s) {
     free(s);
 }
 
+static int64_t playback_field(BymEngine *e, int field) {
+    int64_t snap[BYM_SNAP_LEN];
+    bym_snapshot(e, snap);
+    return snap[field];
+}
+
 static int run_play(const char *url, int hold_ms) {
     BymEngine *e = bym_create(0);
     bym_set_volume(e, 100, 0);
     uint64_t rss0 = bym_rss_kb();
     int64_t t0 = now_us();
     bym_load(e, url, "bloodym-bench");
-    while (atomic_load(&g.first_pcm_us) == 0 && bym_state(e) != 5 && now_us() - t0 < 10000000LL) usleep(1000);
+    while (atomic_load(&g.first_pcm_us) == 0 && playback_field(e, BYM_SNAP_STATE) != 5 && now_us() - t0 < 10000000LL) usleep(1000);
     if (atomic_load(&g.first_pcm_us) == 0) { bym_destroy(e); return 1; }
     double first_ms = (atomic_load(&g.first_pcm_us) - t0) / 1000.0;
     usleep((useconds_t)hold_ms * 1000u);
-    int64_t pos_ms = bym_pos_ms(e);
+    int64_t pos_ms = playback_field(e, BYM_SNAP_POS);
     int64_t written_ms = atomic_load(&g.frames) * 1000LL / 48000LL;
     int64_t clock_err = llabs(pos_ms - (written_ms > 20 ? written_ms - 20 : 0));
     uint64_t rss1 = bym_rss_kb();
@@ -229,7 +235,7 @@ static int run_pause_seek(const char *url) {
     atomic_store(&g.post_seek_pcm_us, 0);
     atomic_store(&g.seek_armed, 1);
     int64_t k0 = now_us();
-    bym_seek_ms(e, 60000);
+    bym_seek_ms(e, 0, 60000);
     while (atomic_load(&g.post_seek_pcm_us) == 0 && now_us() - k0 < 10000000LL) usleep(1000);
     double flush_ms = atomic_load(&g.flush_us) > 0 ? (atomic_load(&g.flush_us) - k0) / 1000.0 : -1.0;
     double pcm_ms = atomic_load(&g.post_seek_pcm_us) > 0 ? (atomic_load(&g.post_seek_pcm_us) - k0) / 1000.0 : -1.0;

@@ -64,21 +64,29 @@ pub enum Msg {
 pub fn request_track_play(mut s: State, idx: u32) { start_track(mut s, idx, 0) }
 
 priv fn start_track(mut s: State, idx: u32, at_ms: u64) {
-    let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { return }
-    let vid = t.id.clone()
+    let .Some(vid) = show_track(mut s, idx, at_ms) else { return }
+    find_sound(mut s, idx, vid)
+    ask_about(mut s, vid)
+}
+
+priv fn show_track(mut s: State, idx: u32, at_ms: u64) -> Option<str> {
+    let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { return .None }
     s.play.track = .Some(idx)
     s.play.pos_ms = at_ms
     s.play.dur_ms = t.duration_ms
     s.play.trouble = ""
     s.play.retried = false
-    find_sound(mut s, idx, vid)
+    .Some(t.id.clone())
+}
+
+priv fn ask_about(mut s: State, vid: str) {
     s.asks.push(.FetchNext { video_id: vid.clone() })
     s.lyrics_loading = false
     request_lyrics(mut s, vid)
 }
 
 priv fn play_url(mut s: State, url: str, user_agent: str) {
-    s.play.take += 1
+    begin_take(mut s)
     s.play.status = .Loading
     s.play.asked = false
     s.orders.push(.PlayUrl { take: s.play.take, url: url.clone(), user_agent: user_agent.clone() })
@@ -97,7 +105,7 @@ priv fn find_sound(mut s: State, idx: u32, vid: str) {
 }
 
 priv fn ask_for_sound(mut s: State, idx: u32, vid: str) {
-    s.play.take += 1
+    begin_take(mut s)
     s.play.status = .Loading
     s.play.asked = true
     s.orders.push(.Stop)
@@ -206,7 +214,7 @@ priv fn step_queue(mut s: State, manual: bool, forward: bool) {
         request_track_play(mut s, idx)
         prefetch_upcoming(mut s)
     } else {
-        s.play.take += 1
+        begin_take(mut s)
         s.play.asked = false
         s.play.status = .Stopped
         s.play.pos_ms = 0
@@ -414,8 +422,21 @@ priv fn on_prefetch_failed(mut s: State, id: str) {
     }
 }
 
+priv fn follow_ahead(mut s: State, take: u64) {
+    let .Some(a) = take_ahead(mut s, take) else { return step_queue(mut s, false, true) }
+    s.play.take = take
+    s.play.using_fallback = a.info.from_fallback
+    if show_track(mut s, a.track, 0) is .Some(vid) { ask_about(mut s, vid) }
+    prefetch_upcoming(mut s)
+}
+
+priv fn is_playing_take(mut s: State, take: u64) -> bool {
+    if take > s.play.take { follow_ahead(mut s, take) }
+    take == s.play.take
+}
+
 priv fn on_audio_tick(mut s: State, take: u64, status: PlayStatus, pos_ms: u64, dur_ms: u64) {
-    if take != s.play.take { return }
+    if !is_playing_take(mut s, take) { return }
     if status != s.play.status && status is .Ended | .Failed { return on_halt(mut s, status, pos_ms) }
     follow(mut s, status, pos_ms)
     if dur_ms > 0 { s.play.dur_ms = dur_ms }
@@ -447,7 +468,7 @@ priv fn on_cut_off(mut s: State, pos_ms: u64) {
 }
 
 priv fn on_audio_error(mut s: State, take: u64, pos_ms: u64, move detail: str) {
-    if take != s.play.take { return }
+    if !is_playing_take(mut s, take) { return }
     s.play.pos_ms = std.num.max(s.play.pos_ms, pos_ms)
     s.play.status = .Failed
     s.play.trouble = move detail
@@ -550,6 +571,11 @@ pub fn on(mut s: State, move msg: Msg) {
         s.orders.push(.Stop)
         return
     }
+    route(mut s, move msg)
+    prepare_ahead(mut s)
+}
+
+priv fn route(mut s: State, move msg: Msg) {
     if is_home_msg(msg) { return on_home(mut s, move msg) }
     if is_worker_net(msg) || is_worker_media(msg) {
         on_worker(mut s, move msg)
