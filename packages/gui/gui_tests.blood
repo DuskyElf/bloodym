@@ -386,7 +386,7 @@ priv fn update_pill() -> ui.Id { update_id().child("pill") }
 priv fn Bench.hears(mut b: Bench, state: Upkeep, version: str) {
     b.state.heed_update(UpdateNews { state, version: version.clone() })
     b.state.errands = []
-    b.redraw()
+    settle_scene(mut b.scene, b.state, b.look)
 }
 
 test "an update is offered, downloaded, and installed only after a second yes" {
@@ -415,6 +415,13 @@ test "an update is offered, downloaded, and installed only after a second yes" {
         b.hears(.Done, "")
         assert(b.state.core.quit)
     }
+}
+
+test "an update that has to be installed by hand opens the release page" {
+    let s = State { update: .Idle }
+    s.heed_update(UpdateNews { state: .Manual, version: "1.2.0" })
+    on(mut s, .Update, mut ui.Cmds.new<Msg>())
+    assert(s.errands == [Errand.Update(.Page)] && update_label(s) == "Update 1.2.0 available")
 }
 
 test "a failed check never says up to date, and only one that was asked for tells" {

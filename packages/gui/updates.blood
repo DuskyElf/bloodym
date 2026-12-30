@@ -59,6 +59,7 @@ priv fn State.ignores(s: State, news: UpdateNews) -> bool { s.update == .Off || 
 
 pub fn State.heed_update(mut s: State, news: UpdateNews) {
     if s.ignores(news) { return }
+    s.stirs += 1
     if news.state == .Idle { return s.check_failed() }
     s.update = news.state
     if !news.version.is_empty() { s.fresh = news.version.clone() }

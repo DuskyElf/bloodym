@@ -15,7 +15,7 @@ Only people who can write to the repository see the draft. Download the image, t
 gh release edit v0.2.0 --draft=false
 ```
 
-Publishing is what offers the update to everyone who has the Mac app. The release must be the latest one, not a pre-release, and must contain a file named `Bloodym.dmg`. Keep the same Developer ID team and bundle identifier, because installed apps refuse an update from another signer.
+Publishing is what offers the update to everyone who has the Mac app. The release must be the latest one, not a pre-release, and must contain a file named `Bloodym.dmg`. The Linux app points to the release page once it holds `Bloodym-amd64.deb` or `Bloodym-arm64.deb`, whichever fits the computer, so publish only after the Linux jobs have added both. Keep the same Developer ID team and bundle identifier, because installed apps refuse an update from another signer.
 
 ## One-time setup
 

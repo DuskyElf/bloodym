@@ -61,7 +61,7 @@ The Mac app updates itself. It asks GitHub for a newer version when it opens and
 sudo apt install ./Bloodym-*.deb
 ```
 
-Bloodym is then in your applications menu, and `bloodym` starts the terminal version. Install a newer file the same way to update. On other systems, build it from source as described below.
+Bloodym is then in your applications menu, and `bloodym` starts the terminal version. The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Install the newer file the same way, then reopen Bloodym. On other systems, build it from source as described below.
 
 ## Build from source
 
