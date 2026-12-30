@@ -92,7 +92,7 @@ install -m 755 linux/bloodym-signin out/
 ./out/bloodym-gui
 ```
 
-The package names are for Ubuntu and Debian. The session is kept in your keyring. Without `bloodym-signin` the app opens as a guest.
+The package names are for Ubuntu and Debian. The session is kept in your keyring. Without `bloodym-signin` the app opens as a guest. Signed in or not, Linux does not get Premium's 256 kbps streams.
 
 If [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, Bloodym falls back to it for songs it cannot open itself.
 
