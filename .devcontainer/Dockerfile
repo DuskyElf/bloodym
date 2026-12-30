@@ -29,6 +29,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     unzip \
     python3 \
     python3-pip \
+    python3-gi \
+    gir1.2-javascriptcoregtk-4.1 \
     time \
     xz-utils \
     && ln -sf /usr/bin/clang-19 /usr/local/bin/clang \
