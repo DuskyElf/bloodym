@@ -45,7 +45,7 @@ fn forget_member(mut s: State) {
 }
 
 priv fn on_profile(mut s: State, profile: Profile) {
-    if s.account != .Out { s.profile = profile.clone() }
+    if s.account == .In { s.profile = profile.clone() }
 }
 
 priv fn on_plan(mut s: State, plan: Plan) {
@@ -55,7 +55,7 @@ priv fn on_plan(mut s: State, plan: Plan) {
     let kept = s.stream_cache.remove(playing)
     s.stream_cache = Map.new()
     if kept is .Some(entry) { s.stream_cache.insert(playing, move entry) }
-    if plan == .Premium { prefetch_upcoming(mut s) }
+    if plan != .Unknown { prefetch_upcoming(mut s) }
 }
 
 priv fn load_likes(mut s: State) {

@@ -161,20 +161,20 @@ priv fn run_channels(account: innertube.Account) -> Vec<core.Msg> needs { http.C
     }
 }
 
-priv struct Shelfman {
+struct Shelfman {
     home: HomeDesk = HomeDesk {}
     owes_profile: bool = false
     owes_library: bool = false
     owes_channels: bool = false
 }
 
-priv fn Shelfman.resting(k: Shelfman) -> bool { k.home.resting() && !k.owes_profile && !k.owes_library && !k.owes_channels }
+fn Shelfman.resting(k: Shelfman) -> bool { k.home.resting() && !k.owes_profile && !k.owes_library && !k.owes_channels }
 
-priv fn Shelfman.seat(mut k: Shelfman, account: innertube.Account) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
+fn Shelfman.seat(mut k: Shelfman, account: innertube.Account) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    if k.home.account.cookie != account.cookie { k.owes_channels = true }
     k.home.account = account.clone()
     k.owes_profile = true
     k.owes_library = true
-    k.owes_channels = true
     k.home.open("")
 }
 
@@ -187,7 +187,7 @@ priv fn Shelfman.take(mut k: Shelfman, call: Call, lyric_ids: std.sync.Shared<st
     }
 }
 
-priv fn Shelfman.turn_page(mut k: Shelfman) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+fn Shelfman.turn_page(mut k: Shelfman) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
     if k.owes_profile {
         k.owes_profile = false
         return run_profile(k.home.account)

@@ -142,3 +142,27 @@ test "only the newest query is looked up, and a broken answer still ends the wai
         std.sync.Channel.release(move inbox)
     }
 }
+
+priv fn settle(mut man: Shelfman, account: innertube.Account) needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    let _ = man.seat(account)
+    while !man.resting() { let _ = man.turn_page() }
+}
+
+priv fn channel_asks() -> u64 needs { http.ClientStubCtrl } {
+    [r.url.clone() for r in http.ClientStubCtrl.requests() if r.url.contains("accounts_list")].len()
+}
+
+test "the channel list is asked for once per sign-in, not once per channel" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        let man = Shelfman {}
+        let member = innertube.Account.from_cookie("SAPISID=k")
+        settle(mut man, member)
+        member.page_id = "77"
+        settle(mut man, member)
+        assert channel_asks() == 1
+        settle(mut man, innertube.Account {})
+        assert channel_asks() == 1
+        settle(mut man, member)
+        assert channel_asks() == 2
+    }
+}
