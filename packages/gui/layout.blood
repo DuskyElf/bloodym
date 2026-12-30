@@ -10,6 +10,10 @@ pub const ROW: f32 = 60.0
 pub const HEAD: f32 = 34.0
 pub const HERO_ART: f32 = 180.0
 pub const HERO_H: f32 = 352.0
+pub const SEARCH_ART: f32 = 64.0
+pub const SEARCH_H: f32 = 152.0
+pub const CARD_LEAST: f32 = 176.0
+pub const SEARCH_CARD_LEAST: f32 = 110.0
 pub const SIDE_ROW: f32 = 58.0
 pub const BRAND_H: f32 = 58.0
 pub const NAV_H: f32 = 90.0
@@ -72,8 +76,8 @@ pub fn Page.span(p: Page, off: f32, view: f32) -> Span {
     Span { first, end: i, top }
 }
 
-pub fn cards(w: f32) -> (u64, f32) {
-    let n = std.num.max(((w + 20.0) / 196.0).to_u64(), 2)
+pub fn cards(w: f32, least: f32) -> (u64, f32) {
+    let n = std.num.max(((w + 20.0) / (least + 20.0)).to_u64(), 2)
     (n, (w + 20.0) / n.to_f32() - 20.0)
 }
 
@@ -122,8 +126,43 @@ priv fn State.home_page(s: State) -> Page {
 }
 
 pub fn State.page(s: State, rows: u64) -> Page {
-    if s.core.page == .Home { return s.home_page() }
-    Page { hero: if rows == 0 { 470.0 } else { HERO_H }, head: if rows == 0 { 0.0 } else { HEAD }, rows }
+    match s.core.page {
+        .Home => s.home_page()
+        .Search => s.search_page(rows)
+        _ => plain_page(rows)
+    }
+}
+
+priv fn plain_page(rows: u64) -> Page {
+    if rows == 0 { Page { hero: 470.0 } } else { Page { hero: HERO_H, head: HEAD, rows } }
+}
+
+priv fn State.search_page(s: State, rows: u64) -> Page {
+    if s.search_blank() { return plain_page(0) }
+    let names = if rows == 0 { 0.0 } else { HEAD }
+    let racks = [s.found_h(i) for i in 1..std.num.max(s.core.lib.found.len(), 1)]
+    Page { hero: SEARCH_H, head: s.top_rack_h() + names, rows, racks }
+}
+
+pub fn State.search_blank(s: State) -> bool {
+    !s.core.searching && !s.core.finding && s.core.lib.search_ids.is_empty() && s.core.lib.found.is_empty()
+}
+
+pub fn State.card_least(s: State) -> f32 { if s.core.page == .Search { SEARCH_CARD_LEAST } else { CARD_LEAST } }
+
+priv fn State.found_h(s: State, i: u64) -> f32 {
+    let shelf = s.core.lib.found[i]
+    s.reel(shelf.shape, shelf.items.len()).height()
+}
+
+pub fn State.top_rack_h(s: State) -> f32 {
+    if s.core.page != .Search { return 0.0 }
+    if !s.core.lib.found.is_empty() { return s.found_h(0) }
+    if s.core.finding { s.reel(.Cards, 1).height() } else { 0.0 }
+}
+
+pub fn State.shelf(s: State, i: u64) -> view core.Shelf from { s } {
+    if s.core.page == .Search { s.core.lib.found[i] } else { s.core.lib.shelves[i] }
 }
 
 pub fn State.side_most(s: State) -> f32 {
@@ -155,6 +194,7 @@ priv fn State.place_now(s: State) -> u64 {
     let drawn: Vec<u64> = [bits(s.off), bits(s.side_off), bits(s.right_off), bits(s.w), bits(s.h), bits(s.side_w()), bits(s.words.at), bits(s.words.off)]
     drawn.push(s.back.len() * 64 + s.ahead.len())
     drawn.push(songs * 64 + s.core.lib.shelves.len())
+    drawn.push(s.core.lib.found.len() * 2 + flag(s.core.finding))
     drawn.push(s.slips)
     drawn.push(bits(s.flow.gap))
     drawn.push(flag(s.staged()) + flag(s.stage_list) * 2 + flag(s.panel() == .Hidden) * 4 + flag(s.core.palette is .None) * 8)

@@ -7,13 +7,19 @@ priv fn keep_pick(mut s: State, move pick: Pick) -> Item {
     }
 }
 
-priv fn add_shelves(mut s: State, move feeds: Vec<Feed>) {
+priv fn shelve(mut s: State, move feeds: Vec<Feed>) -> Vec<Shelf> {
+    let out: Vec<Shelf> = []
     for feed in move feeds {
         let Feed { title, note, shape, picks } = move feed
         let items: Vec<Item> = []
         for pick in move picks { items.push(keep_pick(mut s, move pick)) }
-        if !items.is_empty() { s.lib.shelves.push(Shelf { title, note, shape, items: move items }) }
+        if !items.is_empty() { out.push(Shelf { title, note, shape, items: move items }) }
     }
+    out
+}
+
+priv fn add_shelves(mut s: State, move feeds: Vec<Feed>) {
+    for shelf in shelve(mut s, move feeds) { s.lib.shelves.push(shelf.clone()) }
     s.clamp_selection()
 }
 

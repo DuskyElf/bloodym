@@ -9,6 +9,7 @@ struct Lines {
     chores: std.sync.Channel<Errand>
     updates: std.sync.Channel<UpdateNews>
     likes: std.sync.Channel<lanes.Call>
+    finds: std.sync.Channel<str>
     wants: std.sync.Channel<Want>
     stock: std.sync.Channel<Want>
     painted: std.sync.Channel<Painted>
@@ -25,6 +26,7 @@ fn Lines.open() -> Lines needs { std.os.Libc, std.sys.ProcSys } {
         chores: std.sync.Channel.unbounded()
         updates: std.sync.Channel.unbounded()
         likes: std.sync.Channel.unbounded()
+        finds: std.sync.Channel.unbounded()
         wants: std.sync.Channel.unbounded()
         stock: std.sync.Channel.unbounded()
         painted: std.sync.Channel.unbounded()
@@ -36,12 +38,13 @@ fn Lines.open() -> Lines needs { std.os.Libc, std.sys.ProcSys } {
 }
 
 fn Lines.release(move l: Lines) {
-    let Lines { lanes: shared, doors, chores, updates, likes, wants, stock, painted, art_wants, art, cover_gate, .. } = move l
+    let Lines { lanes: shared, doors, chores, updates, likes, finds, wants, stock, painted, art_wants, art, cover_gate, .. } = move l
     lanes.Lanes.release(move shared)
     std.sync.Channel.release(move doors)
     std.sync.Channel.release(move chores)
     std.sync.Channel.release(move updates)
     std.sync.Channel.release(move likes)
+    std.sync.Channel.release(move finds)
     std.sync.Channel.release(move wants)
     std.sync.Channel.release(move stock)
     std.sync.Channel.release(move painted)
@@ -55,6 +58,7 @@ priv fn Lines.hang_up(l: Lines) {
     std.sync.Channel.close(l.doors)
     std.sync.Channel.close(l.chores)
     std.sync.Channel.close(l.likes)
+    std.sync.Channel.close(l.finds)
     std.sync.Channel.close(l.wants)
     std.sync.Channel.close(l.stock)
     std.sync.Channel.close(l.art_wants)
@@ -62,6 +66,7 @@ priv fn Lines.hang_up(l: Lines) {
 
 priv fn Lines.ask(l: Lines, move ask: core.Ask) {
     if ask is .LoadLikes { .. } | .Rate { .. } { let _ = l.likes.try_send(.Core(move ask)); return }
+    if ask is .Search { query } { let _ = l.finds.try_send(query.clone()) }
     l.lanes.take(.Core(move ask))
 }
 
@@ -244,6 +249,7 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
             let streams = fork { lanes.stream_worker(launch.lock(false), l.lanes.streams.now, true, l.lanes.inbox) }
             let ahead = fork { lanes.stream_worker(launch.lock(true), l.lanes.streams.ahead, false, l.lanes.inbox) }
             let likes = fork { likes_worker(l.likes, l.lanes.inbox, l.wake) }
+            let finds = fork { lanes.catalog_worker(l.finds, l.lanes.inbox) }
             let door = fork { account_worker(launch.helper, l) }
             let upkeep = fork { update_worker(launch.updater, l) }
             let words = fork { lanes.words_worker(l.lanes) }
@@ -258,6 +264,7 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
             let _ = streams.join()
             let _ = ahead.join()
             let _ = likes.join()
+            let _ = finds.join()
             let _ = door.join()
             let _ = upkeep.join()
             let _ = words.join()

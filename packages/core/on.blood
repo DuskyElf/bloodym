@@ -50,6 +50,7 @@ pub enum Msg {
     HomeMore { mood: str, shelves: Vec<Feed> },
     SearchLoaded { query: str, tracks: Vec<Track> },
     SearchFailed(str),
+    SearchFound { query: str, shelves: Vec<Feed>, fault: str },
     NextLoaded { video_id: str, tracks: Vec<Track> },
     LyricsLoaded { result: LyricsResult },
     StreamResolved { track_idx: u32, video_id: str, info: StreamInfo },
@@ -332,8 +333,11 @@ priv fn open_search(mut s: State) {
 priv fn set_query(mut s: State, move text: str) {
     s.query = move text
     s.lib.search_ids = []
+    s.lib.found = []
     s.selected = 0
     s.searching = false
+    s.finding = false
+    s.search_failed = false
 }
 
 priv fn submit_search(mut s: State, move q: str) {
@@ -343,6 +347,7 @@ priv fn submit_search(mut s: State, move q: str) {
     s.palette = .None
     if s.query.is_empty() { return }
     s.searching = true
+    s.finding = true
     s.asks.push(.Search { query: s.query.clone() })
 }
 
@@ -384,9 +389,17 @@ priv fn on_search_loaded(mut s: State, move query: str, move tracks: Vec<Track>)
     s.selected = 0
 }
 
+priv fn on_search_found(mut s: State, query: str, move feeds: Vec<Feed>, move fault: str) {
+    if query != s.query || !s.finding { return }
+    s.finding = false
+    s.lib.found = shelve(mut s, move feeds)
+    if !fault.is_empty() && !s.search_failed { s.toast = move fault }
+}
+
 priv fn on_search_failed(mut s: State, query: str) {
     if query != s.query { return }
     s.searching = false
+    s.search_failed = true
     s.toast = "Search failed"
 }
 
@@ -486,10 +499,17 @@ priv fn on_stream_failed(mut s: State, track_idx: u32, move reason: str) {
 
 priv fn on_worker_net(mut s: State, move msg: Msg) {
     match move msg {
-        .SearchLoaded { query, tracks } => on_search_loaded(mut s, move query, move tracks)
-        .SearchFailed(query) => on_search_failed(mut s, query)
         .NextLoaded { video_id, tracks } => on_next_loaded(mut s, video_id, move tracks)
         .LyricsLoaded { result } => on_lyrics_loaded(mut s, move result)
+        other => on_search_news(mut s, move other)
+    }
+}
+
+priv fn on_search_news(mut s: State, move msg: Msg) {
+    match move msg {
+        .SearchLoaded { query, tracks } => on_search_loaded(mut s, move query, move tracks)
+        .SearchFailed(query) => on_search_failed(mut s, query)
+        .SearchFound { query, shelves, fault } => on_search_found(mut s, query, move shelves, move fault)
         other => on_cards(mut s, move other)
     }
 }
@@ -524,7 +544,7 @@ priv fn on_net_error(mut s: State, move detail: str) {
 }
 
 priv fn is_worker_net(msg: Msg) -> bool {
-    msg is .SearchLoaded { .. } | .SearchFailed(_) | .NextLoaded { .. } | .LyricsLoaded { .. } | .MixLoaded { .. } | .MixMore { .. } | .LibraryLoaded { .. } || is_likes_msg(msg)
+    msg is .SearchLoaded { .. } | .SearchFailed(_) | .SearchFound { .. } | .NextLoaded { .. } | .LyricsLoaded { .. } | .MixLoaded { .. } | .MixMore { .. } | .LibraryLoaded { .. } || is_likes_msg(msg)
 }
 
 priv fn is_worker_media(msg: Msg) -> bool {

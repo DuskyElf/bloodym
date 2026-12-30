@@ -159,9 +159,12 @@ priv const HOME_PART: str = "the home page"
 priv const PLAYLIST_PART: str = "this playlist"
 priv const LYRICS_PART: str = "the lyrics"
 
+priv fn post_search(body: SearchBody) -> Vec<u8> needs { http.Client } fails { Error } {
+    post_json(PostSpec { url: "$ORIGIN/youtubei/v1/search?prettyPrint=false", body: std.json.encode(body), ua: WEB_UA, origin: ORIGIN })?
+}
+
 pub fn search_songs(query: str) -> Vec<core.Track> needs { http.Client } fails { Error } {
-    let body = std.json.encode(SearchBody { query: query.clone() })
-    let raw = post_json(PostSpec { url: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", body, ua: WEB_UA, origin: "https://music.youtube.com" })?
+    let raw = post_search(SearchBody { query: query.clone() })?
     let .Some(tracks) = parse_search(raw.view_of()) else { fail change_in("the search results") }
     tracks
 }

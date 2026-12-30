@@ -46,6 +46,7 @@ pub struct Library {
     pub mix: Mix = Mix {}
     pub own: Vec<Card> = []
     pub search_ids: Vec<u32> = []
+    pub found: Vec<Shelf> = []
     pub rev: u64 = 0
 }
 
@@ -77,6 +78,8 @@ pub struct State {
     pub query: str = ""
     pub search_editing: bool = false
     pub searching: bool = false
+    pub finding: bool = false
+    pub search_failed: bool = false
     pub home_loading: bool = false
     pub mood: str = ""
     pub palette: Option<Palette> = .None

@@ -178,3 +178,33 @@ test "an error never repeats what YouTube sent" {
         assert !"$fault".contains("secret") && !"$fault".contains("example.invalid")
     }
 }
+
+priv fn card_row(id: str, title: str) -> str {
+    "{\"musicResponsiveListItemRenderer\":{\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"$id\"}},\"flexColumns\":[{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"simpleText\":\"$title\"}}}]}}"
+}
+
+priv fn card_answer(rows: str) needs { http.ClientStubCtrl } {
+    let body = "{\"contents\":{\"tabbedSearchResultsRenderer\":{\"tabs\":[{\"tabRenderer\":{\"content\":{\"sectionListRenderer\":{\"contents\":[{\"musicShelfRenderer\":{\"contents\":[$rows]}}]}}}}]}}}"
+    http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 200, body: std.bytes.of_str(body) }))
+}
+
+test "a search for artists keeps readable cards, knows an empty result and reports a changed answer" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        card_answer("${card_row("UC1", "Velvet Harbor")},{\"renamedRenderer\":{}}")
+        let cards = search_cards("lamp", .Artists)?
+        assert cards.len() == 1 && cards[0].id == "UC1" && cards[0].title == "Velvet Harbor"
+        answer("search", "none")
+        assert search_cards("lamp", .Artists)?.is_empty()
+        for name in ["renamed_rows", "renamed_sections", "wrong_type"] {
+            answer("search", name)
+            assert reports_change((try search_cards("lamp", .Artists)).err(), "artists")
+        }
+    }
+}
+
+test "at most three artists come before the albums" {
+    let artists = [core.Card { id: "a$i" } for i in 0..5]
+    let feeds = catalog_feeds(artists, [core.Card { id: "b" }], [])
+    assert feeds.len() == 1 && feeds[0].picks.len() == 4
+    assert catalog_feeds([], [], []).is_empty()
+}

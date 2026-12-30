@@ -237,6 +237,7 @@ priv fn faces_ahead(msg: core.Msg) -> Vec<(Grade, str)> {
     match msg {
         .HomeLoaded { shelves, .. } => feed_faces(shelves)
         .HomeMore { shelves, .. } => feed_faces(shelves)
+        .SearchFound { shelves, .. } => feed_faces(shelves)
         other => [(Grade.Small, url.clone()) for url in small_faces(other)]
     }
 }
