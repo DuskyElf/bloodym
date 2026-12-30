@@ -106,6 +106,15 @@ priv fn door_scene(mut s: State, name: str, dir: str) needs { std.sys.Fs } {
             account_scene(mut s, dir)
             s.leaving = true
         }
+        "channels" => {
+            account_scene(mut s, dir)
+            s.core.channels = innertube.parse_channels(fixture(dir, "channels.json").view_of())
+            core.on(mut s.core, .OpenChannels)
+        }
+        "account-channels" => {
+            account_scene(mut s, dir)
+            s.core.channels = innertube.parse_channels(fixture(dir, "channels.json").view_of())
+        }
         "compact-signin" => {
             s.core.side_compact = true
             s.core.account = .Out

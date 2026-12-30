@@ -42,8 +42,8 @@ priv fn Desk.offer(d: Desk, video_id: str, stamp: u64) -> Offer needs { http.Cli
 
 pub fn Desk.greet(mut d: Desk) needs { http.Client } { if d.guest.is_empty() { d.guest = (try fetch_guest()).ok() ?? "" } }
 
-pub fn Desk.seat(mut d: Desk, cookie: str) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    d.account = Account.from_cookie(cookie)
+pub fn Desk.seat(mut d: Desk, account: Account) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    d.account = account.clone()
     d.plan = .Unknown
     d.lock.turned()
     if !d.lock.patient || !d.account.signed_in() || !d.lock.usable() { return }

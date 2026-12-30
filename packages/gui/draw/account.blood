@@ -71,6 +71,7 @@ priv fn draw_who(mut v: ui.View<Msg>, look: Covers, s: State) {
             line(mut v, "n", now.title, .Fill, type_of(15.5, HALF, TEXT))
             line(mut v, "b", now.note, .Fill, type_of(13.0, REGULAR, DIM))
         }
+        if s.core.can_switch() && !s.leaving { icon(mut v, look, "switch", "person", "Switch channel", Glyph { box: 32.0, size: 17.0 }, .OpenChannels) }
         if s.core.account == .In && !s.leaving { icon(mut v, look, "exit", "exit", "Sign out", Glyph { box: 32.0, size: 17.0 }, .Account) }
     }
 }

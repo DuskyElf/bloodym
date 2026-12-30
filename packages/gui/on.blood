@@ -27,6 +27,10 @@ priv fn apply_core(mut s: State, move msg: core.Msg) {
 priv fn forward_asks(mut s: State) {
     let asks = std.mem.replace(mut s.core.asks, [])
     for ask in move asks {
+        if ask is .EnterChannel { page_id } {
+            knock(mut s, .Restoring, .Restore { page_id: page_id.clone() })
+            continue
+        }
         if ask is .Search { .. } { open_results(mut s) }
         s.errands.push(.Core(ask))
     }
@@ -273,12 +277,15 @@ priv fn pick(mut s: State, at: u64) {
     s.ask = s.core.query.clone()
 }
 
+priv fn open_palette(mut s: State, move kind: core.Msg, mut cmds: ui.Cmds<Msg>) {
+    tell_core(mut s, move kind)
+    cmds.focus(palette_field())
+}
+
 priv fn on_palette(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
-        .OpenPalette => {
-            tell_core(mut s, .OpenPalette)
-            cmds.focus(palette_field())
-        }
+        .OpenPalette => open_palette(mut s, .OpenPalette, mut cmds)
+        .OpenChannels => open_palette(mut s, .OpenChannels, mut cmds)
         .Pick(at) => {
             pick(mut s, at)
             cmds.focus(if s.core.search_editing { ask_field() } else { ui.Id.none() })
@@ -355,7 +362,7 @@ priv fn knock(mut s: State, door: Door, move errand: Errand) {
 
 pub fn greet(mut s: State) {
     s.core.home_loading = true
-    knock(mut s, .Restoring, .Restore)
+    knock(mut s, .Restoring, .Restore { page_id: s.core.channel.clone() })
 }
 
 priv fn sign_out(mut s: State, mut cmds: ui.Cmds<Msg>) {
@@ -411,7 +418,7 @@ priv fn route(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if is_scroll(msg) { return on_scroll(mut s, move msg) }
     if is_list(msg) { return on_list(mut s, move msg) }
     if is_flow(msg) { return on_flow(mut s, move msg) }
-    if msg is .OpenPalette | .Pick(_) | .Escape { return on_palette(mut s, move msg, mut cmds) }
+    if msg is .OpenPalette | .OpenChannels | .Pick(_) | .Escape { return on_palette(mut s, move msg, mut cmds) }
     on_account(mut s, move msg, mut cmds)
 }
 

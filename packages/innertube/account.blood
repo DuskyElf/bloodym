@@ -6,6 +6,7 @@ pub const ORIGIN: str = "https://music.youtube.com"
 pub struct Account {
     pub cookie: str = ""
     pub key: str = ""
+    pub page_id: str = ""
 }
 
 priv fn cookie_value(cookie: str, name: str) -> str {

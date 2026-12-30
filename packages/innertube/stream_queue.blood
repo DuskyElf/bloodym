@@ -21,7 +21,7 @@ priv fn close_turn(move turn: std.sync.Shared<Turn>) {
 priv fn Turn.wanted(t: Turn, id: str) -> bool { t.id == id && !t.stop.is_set() && !t.done.load(.Acquire) }
 
 priv enum StreamJob {
-    Session(str),
+    Session(Account),
     Resolve { turn: std.sync.Shared<Turn>, track: Option<u32> },
 }
 
@@ -69,7 +69,7 @@ priv fn StreamQueue.send(q: StreamQueue, move job: StreamJob) {
     }
 }
 
-pub fn StreamQueue.session(q: StreamQueue, cookie: str) { q.send(.Session(cookie.clone())) }
+pub fn StreamQueue.session(q: StreamQueue, account: Account) { q.send(.Session(account.clone())) }
 
 priv fn next_turn(mut held: std.sync.Shared<Turn>, id: str) -> Option<std.sync.Shared<Turn>> {
     if held.with({ t => t.wanted(id) }) { return .None }
@@ -110,8 +110,8 @@ priv fn Turn.run(t: Turn, mut desk: Desk, track: Option<u32>) -> Vec<core.Msg> n
 
 priv fn do_job(mut desk: Desk, move job: StreamJob) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock, SixLine } {
     match move job {
-        .Session(cookie) => {
-            desk.seat(cookie)
+        .Session(account) => {
+            desk.seat(account)
             []
         }
         .Resolve { turn, track } => {
@@ -141,7 +141,7 @@ pub fn StreamQueue.greet(q: StreamQueue, mut desk: Desk) needs { http.Client } {
 pub fn StreamQueue.next(q: StreamQueue, mut desk: Desk) -> Option<Vec<core.Msg>> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, JscUnlock, SixLine } {
     let .Some(job) = (try q.jobs.recv()).ok() else { return .None }
     q.pull_guest(mut desk)
-    let was = desk.plan
+    let was: core.Plan = if job is .Session(_) { .Unknown } else { desk.plan }
     let results = do_job(mut desk, move job)
     q.push_guest(desk.guest)
     if desk.plan == was { return .Some(move results) }
@@ -171,9 +171,9 @@ pub fn StreamLanes.close(l: StreamLanes) {
     l.ahead.close()
 }
 
-pub fn StreamLanes.session(l: StreamLanes, cookie: str) {
-    l.now.session(cookie)
-    l.ahead.session(cookie)
+pub fn StreamLanes.session(l: StreamLanes, account: Account) {
+    l.now.session(account)
+    l.ahead.session(account)
 }
 
 priv fn StreamLanes.play(l: StreamLanes, track_idx: u32, id: str) {

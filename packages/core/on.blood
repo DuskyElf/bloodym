@@ -39,6 +39,9 @@ pub enum Msg {
     AccountChanged(Account),
     PlanFound(Plan),
     ProfileFound(Profile),
+    ChannelsFound(Vec<Channel>),
+    OpenChannels,
+    SwitchChannel(Channel),
     LikesLoaded { tracks: Vec<Track>, start: bool, done: bool },
     LikesFresh { tracks: Vec<Track> },
     LikesFailed,
@@ -597,6 +600,7 @@ pub fn on(mut s: State, move msg: Msg) {
 
 priv fn route(mut s: State, move msg: Msg) {
     if is_home_msg(msg) { return on_home(mut s, move msg) }
+    if is_channel_msg(msg) { return on_channel(mut s, move msg) }
     if is_worker_net(msg) || is_worker_media(msg) {
         on_worker(mut s, move msg)
     } else {

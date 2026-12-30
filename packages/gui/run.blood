@@ -79,9 +79,9 @@ fn Lines.hand_out(l: Lines, move errand: Errand) {
     }
 }
 
-fn Lines.admit(l: Lines, cookie: str) {
-    l.lanes.session(cookie)
-    let _ = l.likes.try_send(.Session { cookie: cookie.clone() })
+fn Lines.admit(l: Lines, account: innertube.Account) {
+    let _ = l.likes.try_send(.Session(account.clone()))
+    l.lanes.session(account)
 }
 
 priv fn Lines.pass(l: Lines, mut s: State) {

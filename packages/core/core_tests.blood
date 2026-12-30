@@ -357,20 +357,58 @@ test "the profile stays while signed in and leaves with the account" {
     assert s.profile == Profile {}
 }
 
-test "a found premium plan drops the guest links but keeps the song that plays" {
-    let s = State {}
-    let ids = [s.lib.intern(t.clone()) for t in sample_tracks()]
-    s.queue.start(ids.clone(), 0)
-    request_track_play(mut s, ids[0])
-    for id in ["vid1", "vid2"] { s.cache_stream(id, StreamInfo { url: "guest/$id" }) }
-    s.asks = []
+priv fn sample_channels() -> Vec<Channel> {
+    [Channel { who: Profile { name: "Sample Listener" } }, Channel { page_id: "77", who: Profile { name: "Sample Band", handle: "@sampleband" } }]
+}
+
+test "switching the channel drops what the old one had and is remembered" {
+    let s = state_with_local_like()
+    on(mut s, .AccountChanged(.In))
+    on(mut s, .LikesLoaded { tracks: sample_tracks(), start: true, done: true })
+    on(mut s, .LibraryLoaded { cards: [Card { id: "PLold" }] })
     on(mut s, .PlanFound(.Premium))
-    assert s.plan == .Premium
-    assert s.stream_cache.contains("vid1") && !s.stream_cache.contains("vid2")
-    assert s.asks == [Ask.Prefetch { video_id: "vid2" }]
+    on(mut s, .ChannelsFound(sample_channels()))
     s.asks = []
-    on(mut s, .PlanFound(.Premium))
-    assert s.asks.is_empty()
+    on(mut s, .OpenChannels)
+    on(mut s, .PaletteAccept)
+    assert s.asks == [Ask.EnterChannel { page_id: "77" }]
+    s.account = .Waiting
+    on(mut s, .LibraryLoaded { cards: [Card { id: "PLold" }] })
+    on(mut s, .ProfileFound(Profile { name: "Sample Listener" }))
+    assert s.profile.name == "Sample Band" && s.plan == .Unknown
+    assert s.lib.own.is_empty() && s.lib.liked == [0u32]
+    on(mut s, .AccountChanged(.In))
+    assert s.lib.likes == .Loading && s.lib.kept == [0u32]
+    assert s.snapshot_saved().channel == "77"
+    on(mut s, .AccountChanged(.Out))
+    assert s.channel.is_empty() && s.channels.is_empty()
+}
+
+test "a remembered channel that is gone gives way to the main one" {
+    let s = State { channel: "88" }
+    on(mut s, .AccountChanged(.In))
+    s.asks = []
+    on(mut s, .ChannelsFound(sample_channels()))
+    assert s.channel.is_empty() && s.profile.name == "Sample Listener"
+    assert s.asks == [Ask.EnterChannel { page_id: "" }]
+}
+
+test "a found plan drops the older links, keeps the song that plays and gets the next one ready" {
+    for plan in [Plan.Premium, Plan.Free] {
+        let s = State {}
+        let ids = [s.lib.intern(t.clone()) for t in sample_tracks()]
+        s.queue.start(ids.clone(), 0)
+        request_track_play(mut s, ids[0])
+        for id in ["vid1", "vid2"] { s.cache_stream(id, StreamInfo { url: "guest/$id" }) }
+        s.asks = []
+        on(mut s, .PlanFound(plan))
+        assert s.plan == plan
+        assert s.stream_cache.contains("vid1") && !s.stream_cache.contains("vid2")
+        assert s.asks == [Ask.Prefetch { video_id: "vid2" }]
+        s.asks = []
+        on(mut s, .PlanFound(plan))
+        assert s.asks.is_empty()
+    }
 }
 
 test "a heart is sent to the account, comes first and is undone when it is refused" {

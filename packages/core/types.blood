@@ -56,6 +56,12 @@ pub struct Profile {
     pub photo_url: str = ""
 }
 
+@derive(Eq)
+pub struct Channel {
+    pub page_id: str = ""
+    pub who: Profile = Profile {}
+}
+
 @derive(Copy, Eq, Show)
 pub enum Likes {
     Local,

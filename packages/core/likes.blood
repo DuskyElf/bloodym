@@ -23,20 +23,29 @@ priv fn on_list(mut s: State, move msg: Msg) {
 priv fn on_account(mut s: State, account: Account) {
     s.account = account
     s.mood = ""
-    if account == .Out { s.profile = Profile {} }
-    if account == .In && s.lib.likes == .Local {
+    if account == .Out {
+        s.channels = []
+        s.channel = ""
+        forget_member(mut s)
+    } else if account == .In && s.lib.likes == .Local {
         s.lib.kept = std.mem.replace(mut s.lib.liked, [])
         load_likes(mut s)
-    } else if account == .Out && s.lib.likes != .Local {
-        s.lib.liked = std.mem.replace(mut s.lib.kept, [])
-        s.lib.ratings = Map.new()
-        s.lib.likes = .Local
     }
     s.clamp_selection()
 }
 
+fn forget_member(mut s: State) {
+    s.profile = Profile {}
+    s.lib.own = []
+    on_plan(mut s, .Unknown)
+    if s.lib.likes == .Local { return }
+    s.lib.liked = std.mem.replace(mut s.lib.kept, [])
+    s.lib.ratings = Map.new()
+    s.lib.likes = .Local
+}
+
 priv fn on_profile(mut s: State, profile: Profile) {
-    if s.account != .Out { s.profile = profile.clone() }
+    if s.account == .In { s.profile = profile.clone() }
 }
 
 priv fn on_plan(mut s: State, plan: Plan) {
@@ -46,7 +55,7 @@ priv fn on_plan(mut s: State, plan: Plan) {
     let kept = s.stream_cache.remove(playing)
     s.stream_cache = Map.new()
     if kept is .Some(entry) { s.stream_cache.insert(playing, move entry) }
-    if plan == .Premium { prefetch_upcoming(mut s) }
+    if plan != .Unknown { prefetch_upcoming(mut s) }
 }
 
 priv fn load_likes(mut s: State) {
