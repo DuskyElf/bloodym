@@ -30,10 +30,21 @@ pub fn parse_profile(raw: [u8]) -> Option<core.Profile> {
     read_profile(header)
 }
 
+priv fn synced_page(tokens: std.json.Cursor) -> str {
+    let .Some(token) = first_in(tokens, "datasyncIdToken") else { return "" }
+    let ids = read_str(token, "datasyncIdToken").split("||")
+    if ids.len() == 2 && !ids[1].is_empty() { ids[0].clone() } else { "" }
+}
+
 priv fn page_id_of(item: std.json.Cursor) -> str {
     let .Some(tokens) = reach_in(item, "serviceEndpoint.selectActiveIdentityEndpoint.supportedTokens") else { return "" }
-    let .Some(token) = first_in(tokens, "pageIdToken") else { return "" }
-    read_str(token, "pageId")
+    let named = if first_in(tokens, "pageIdToken") is .Some(token) { read_str(token, "pageId") } else { "" }
+    if named.is_empty() { synced_page(tokens) } else { named }
+}
+
+priv fn channel_item(at: std.json.Cursor) -> Option<std.json.Cursor> {
+    if opt_obj(at, "accountItemRenderer") is .Some(item) { return .Some(item) }
+    opt_obj(at, "accountItem")
 }
 
 priv fn add_channel(item: std.json.Cursor, mut found: Vec<core.Channel>) {
@@ -54,7 +65,7 @@ priv fn gather_channels(at: std.json.Cursor, mut found: Vec<core.Channel>) {
         let cur = at
         while ((try cur.next_elem()).ok() ?? .None) is .Some(el) { gather_channels(el, mut found) }
     } else if kind == .Some(.Object) {
-        if opt_obj(at, "accountItem") is .Some(item) { add_channel(item, mut found) } else { gather_fields(at, mut found) }
+        if channel_item(at) is .Some(item) { add_channel(item, mut found) } else { gather_fields(at, mut found) }
     }
 }
 

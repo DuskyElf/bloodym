@@ -139,12 +139,20 @@ test "the channel list names every channel and is asked for the whole account" {
             let member = Account.from_cookie("SAPISID=k")
             member.page_id = "1234567890"
             let found = fetch_channels(member)?
-            assert [c.page_id.clone() for c in found] == ["", "1234567890"]
+            assert [c.page_id.clone() for c in found] == ["", "1234567890", "2345678901"]
             assert found[1].who.name == "Sample Band" && found[1].who.handle == "@sampleband"
             assert found[1].who.photo_url.starts_with("https://yt3.ggpht.com/sample-band")
-            assert http.ClientStubCtrl.requests()[0].headers.get("X-Goog-PageId") is .None
+            let sent = http.ClientStubCtrl.requests()
+            assert sent[0].headers.get("X-Goog-PageId") is .None
+            let asked = if sent[0].body is .Json { data } { data.clone() } else { "" }
+            assert asked.contains("\"clientName\":\"WEB\"")
         }
     }
+}
+
+test "a channel is read from the short menu too" {
+    let found = parse_channels(std.bytes.of_str("{\"actions\":[{\"accountItem\":{\"accountName\":{\"runs\":[{\"text\":\"Sample\"}]}}}]}").view_of())
+    assert [c.who.name.clone() for c in found] == ["Sample"]
 }
 
 test "an answer without channels is no channel list" {
