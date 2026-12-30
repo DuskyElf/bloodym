@@ -16,6 +16,8 @@ pub enum Ask {
 @derive(Eq)
 pub enum Order {
     PlayUrl { take: u64, url: str, user_agent: str },
+    Prepare { take: u64, url: str, user_agent: str },
+    Unprepare,
     SetPaused(bool),
     Stop,
     SeekMs(u64),
@@ -83,6 +85,8 @@ pub struct State {
     pub stream_cache: Map<str, CachedStream> = Map.new()
     pub wall_s: u64 = 0
     pub prefetch_id: str = ""
+    pub takes: u64 = 0
+    pub ahead: Option<Ahead> = .None
     pub account: Account = .Off
     pub plan: Plan = .Unknown
     pub profile: Profile = Profile {}

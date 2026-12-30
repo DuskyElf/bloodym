@@ -16,15 +16,20 @@ priv fn CachedStream.fresh(entry: CachedStream, now: u64) -> bool {
 }
 
 priv fn State.first_upcoming(s: State) -> str {
-    let up = s.queue.upcoming(1)
-    if up.is_empty() { return "" }
-    let .Some(t) = s.lib.tracks.get_view(up[0].to_u64()) else { return "" }
+    let .Some(idx) = s.queue.peek() else { return "" }
+    let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { return "" }
     t.id.clone()
+}
+
+priv fn State.soon(s: State) -> Vec<u32> {
+    let up = s.queue.upcoming(2)
+    if up.is_empty() && s.queue.peek() is .Some(first) { up.push(first) }
+    up
 }
 
 priv fn State.next_id(s: State) -> str {
     let current = s.now_id()
-    for idx in s.queue.upcoming(2) {
+    for idx in s.soon() {
         let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { continue }
         if !t.id.is_empty() && t.id != current && !s.kept_fresh(t.id) { return t.id.clone() }
     }
@@ -57,8 +62,11 @@ fn State.use_stream(mut s: State, id: str) -> Option<StreamInfo> {
     .Some(move info)
 }
 
-priv fn State.kept_fresh(s: State, id: str) -> bool {
-    if s.stream_cache.get_view(id) is .Some(entry) { entry.fresh(s.wall_s) } else { false }
+priv fn State.kept_fresh(s: State, id: str) -> bool { s.fresh_link(id) is .Some(_) }
+
+fn State.fresh_link(s: State, id: str) -> Option<StreamInfo> {
+    let .Some(entry) = s.stream_cache.get_view(id) else { return .None }
+    if entry.fresh(s.wall_s) { .Some(entry.info.clone()) } else { .None }
 }
 
 priv fn State.may_look_ahead(s: State) -> bool {

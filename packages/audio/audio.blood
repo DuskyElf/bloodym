@@ -12,13 +12,10 @@ pub shareable extern service Native {
     fn load(h: Handle, url: std.ffi.CStr, ua: std.ffi.CStr) -> i32 = "bym_load"
     fn set_paused(h: Handle, paused: i32) = "bym_set_paused"
     fn stop(h: Handle) = "bym_stop"
-    fn seek_ms(h: Handle, target_ms: i64) = "bym_seek_ms"
+    fn prepare(h: Handle, track: u64, url: std.ffi.CStr, ua: std.ffi.CStr) = "bym_prepare"
+    fn seek_ms(h: Handle, track: u64, target_ms: i64) = "bym_seek_ms"
     fn set_volume(h: Handle, volume_pct: i32, muted: i32) = "bym_set_volume"
-    fn state(h: Handle) -> i32 = "bym_state"
-    fn failure(h: Handle) -> i32 = "bym_failure"
-    fn pos_ms(h: Handle) -> i64 = "bym_pos_ms"
-    fn dur_ms(h: Handle) -> i64 = "bym_dur_ms"
-    fn frames_decoded(h: Handle) -> u64 = "bym_frames_decoded"
+    fn snapshot(h: Handle, @ptr mut out: [i64]) = "bym_snapshot"
     fn state_seq(h: Handle) -> u64 = "bym_state_seq"
     fn wait_change(h: Handle, seen_seq: u64) -> u64 = "bym_wait_change"
     fn unwatch(h: Handle) = "bym_unwatch"
@@ -52,6 +49,7 @@ pub struct Snapshot {
     pub pos_ms: u64 = 0
     pub dur_ms: u64 = 0
     pub frames_decoded: u64 = 0
+    pub track: u64 = 0
 }
 
 pub linear struct Player {
@@ -115,8 +113,16 @@ pub fn Player.stop(p: Player) needs { Native } {
     Native.stop(p.handle)
 }
 
-pub fn Player.seek_ms(p: Player, target_ms: u64) needs { Native } {
-    Native.seek_ms(p.handle, target_ms.to_i64())
+pub fn Player.prepare(p: Player, track: u64, url: str, ua: str) needs { Native } {
+    provide { std.mem.Arena } {
+        let cu = (try std.ffi.CStr.from_str(url)).ok() ?? return
+        let ca = (try std.ffi.CStr.from_str(ua)).ok() ?? return
+        Native.prepare(p.handle, track, cu, ca)
+    }
+}
+
+pub fn Player.seek_ms(p: Player, track: u64, target_ms: u64) needs { Native } {
+    Native.seek_ms(p.handle, track, target_ms.to_i64())
 }
 
 pub fn Player.set_volume(p: Player, volume_pct: u8, muted: bool) needs { Native } {
@@ -124,15 +130,16 @@ pub fn Player.set_volume(p: Player, volume_pct: u8, muted: bool) needs { Native 
 }
 
 pub fn Player.snapshot(p: Player) -> Snapshot needs { Native } {
-    let state = state_from_code(Native.state(p.handle))
-    let raw_pos = Native.pos_ms(p.handle)
-    let raw_dur = Native.dur_ms(p.handle)
+    let out: [i64; 6] = [0; 6]
+    Native.snapshot(p.handle, mut out)
+    let state = state_from_code(out[0].to_i32())
     Snapshot {
         state
-        failure: if state == .Failed { failure_from_code(Native.failure(p.handle)) } else { .None }
-        pos_ms: std.num.max(raw_pos, 0).to_u64()
-        dur_ms: std.num.max(raw_dur, 0).to_u64()
-        frames_decoded: Native.frames_decoded(p.handle)
+        failure: if state == .Failed { failure_from_code(out[1].to_i32()) } else { .None }
+        pos_ms: std.num.max(out[2], 0).to_u64()
+        dur_ms: std.num.max(out[3], 0).to_u64()
+        frames_decoded: out[4].to_u64()
+        track: out[5].to_u64()
     }
 }
 

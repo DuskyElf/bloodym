@@ -11,19 +11,21 @@ priv fn status_of(st: audio.EngineState) -> core.PlayStatus {
     .Stopped
 }
 
-priv fn obey(p: audio.Player, order: core.Order) needs { audio.Native } {
+priv fn obey(p: audio.Player, order: core.Order, track: u64) needs { audio.Native } {
     match order {
         .PlayUrl { url, user_agent, .. } => { let _ = p.load(url, user_agent) }
         .SetPaused(on) => p.set_paused(on)
         .Stop => p.stop()
-        .SeekMs(ms) => p.seek_ms(ms)
+        .Prepare { take, url, user_agent } => p.prepare(take, url, user_agent)
+        .Unprepare => p.prepare(0, "", "")
+        .SeekMs(ms) => p.seek_ms(track, ms)
         .SetVolume { volume, muted } => p.set_volume(volume, muted)
     }
 }
 
 priv const UNSEEN_S: u64 = 20
 
-pub struct Heard { pub take: u64 = 0, pub state: audio.EngineState = .Stopped, pub second: u64 = 0, pub held: bool = false }
+pub struct Heard { pub take: u64 = 0, pub track: u64 = 0, pub state: audio.EngineState = .Stopped, pub second: u64 = 0, pub held: bool = false }
 
 pub fn Heard.follow(mut h: Heard, order: core.Order) {
     match order {
@@ -31,6 +33,13 @@ pub fn Heard.follow(mut h: Heard, order: core.Order) {
         .SetPaused(on) => h.held = on
         _ => {}
     }
+}
+
+pub fn Heard.hear(mut h: Heard, track: u64) -> bool {
+    if track == h.track { return false }
+    h.track = track
+    h.take = track
+    true
 }
 
 pub fn Heard.busy(h: Heard) -> bool { h.state == .Playing || h.state == .Loading || (h.state == .Paused && !h.held) }
@@ -42,7 +51,8 @@ pub fn Heard.tells(h: Heard, state: audio.EngineState, second: u64, seen: bool) 
 
 priv fn Heard.report(mut h: Heard, snap: audio.Snapshot, seen: bool, inbox: std.sync.Channel<core.Msg>) needs { Front } {
     let second = snap.pos_ms / 1000
-    if !h.tells(snap.state, second, seen) { return }
+    let moved = h.hear(snap.track)
+    if !moved && !h.tells(snap.state, second, seen) { return }
     h.state = snap.state
     h.second = second
     if snap.trouble() is .Some(detail) { return tell(inbox, .AudioError { take: h.take, pos_ms: snap.pos_ms, detail }) }
@@ -70,7 +80,7 @@ priv fn watch_audio(handle: audio.Handle, orders: std.sync.Channel<SoundCall>) n
 priv fn apply_call(mut heard: Heard, p: audio.Player, call: SoundCall) needs { audio.Native } {
     let .Order(order) = call else { return }
     heard.follow(order)
-    obey(p, order)
+    obey(p, order, heard.track)
 }
 
 priv fn run_audio_loop(p: audio.Player, l: Lanes) needs { audio.Native, Front } {
