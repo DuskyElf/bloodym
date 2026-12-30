@@ -84,6 +84,16 @@ devcontainer exec --workspace-folder . ./out/bloodym-gui
 
 Use `bloodym.main` and `out/bloodym` for the terminal version.
 
+Signing in needs `bloodym-signin` next to the desktop app, and a desktop session with a keyring, so run the app outside the container. Premium's 256 kbps streams need `bloodym-unlock` next to it too:
+
+```sh
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-secret-1
+install -m 755 linux/bloodym-signin linux/bloodym-unlock out/
+./out/bloodym-gui
+```
+
+The package names are for Ubuntu and Debian. The session is kept in your keyring. Without `bloodym-signin` the app opens as a guest.
+
 If [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, Bloodym falls back to it for songs it cannot open itself.
 
 ### Try it offline
