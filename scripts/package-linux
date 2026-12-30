@@ -10,7 +10,8 @@ fail() { echo "package-linux: $1" >&2; exit 1; }
 STAGE=out/deb
 APP="$STAGE/usr/lib/bloodym"
 SHARE="$STAGE/usr/share"
-DEB=out/Bloodym.deb
+ARCH="$(dpkg --print-architecture)"
+DEB="out/Bloodym-$ARCH.deb"
 FFMPEG="$PWD/out/ffmpeg"
 HELPERS="python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gir1.2-javascriptcoregtk-4.1, gir1.2-secret-1"
 
@@ -43,7 +44,7 @@ libs="$(cd "$work" && dpkg-shlibdeps -O --ignore-missing-info -l"$OLDPWD/$APP/li
 cat >"$STAGE/DEBIAN/control" <<CONTROL
 Package: bloodym
 Version: ${VERSION:-0.0.0}
-Architecture: $(dpkg --print-architecture)
+Architecture: $ARCH
 Maintainer: Gustavo Quadri <87215048+gusquadri@users.noreply.github.com>
 Section: sound
 Priority: optional
@@ -56,4 +57,4 @@ Description: YouTube Music without the browser
 CONTROL
 
 dpkg-deb --root-owner-group --build "$STAGE" "$DEB" >/dev/null
-echo "$DEB ($(dpkg-deb -f "$DEB" Version Architecture | paste -sd' '))"
+echo "$DEB"

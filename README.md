@@ -55,13 +55,13 @@ It plays straight to AudioToolbox on the Mac and PulseAudio or PipeWire on Linux
 
 The Mac app updates itself. It asks GitHub for a newer version when it opens and every hour after that, and a button above your account downloads it and restarts the app when you say so. It installs only versions signed by the same developer. The request says nothing about you or your music.
 
-**Linux** (Ubuntu 24.04 or later, Debian 13 or later, on an Intel or AMD processor with AVX2): download `Bloodym.deb` from the [latest release](https://github.com/gusquadri/bloodym/releases/latest) and install it:
+**Linux** (Ubuntu 24.04 or later, Debian 13 or later): download the file for your processor from the [latest release](https://github.com/gusquadri/bloodym/releases/latest), `Bloodym-amd64.deb` for Intel and AMD with AVX2 or `Bloodym-arm64.deb` for Armv8.2 with dot product, such as a Raspberry Pi 5. Then install it:
 
 ```sh
-sudo apt install ./Bloodym.deb
+sudo apt install ./Bloodym-*.deb
 ```
 
-Bloodym is then in your applications menu, and `bloodym` starts the terminal version. Install a newer `Bloodym.deb` the same way to update. On other systems, build it from source as described below.
+Bloodym is then in your applications menu, and `bloodym` starts the terminal version. Install a newer file the same way to update. On other systems, build it from source as described below.
 
 ## Build from source
 

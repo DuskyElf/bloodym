@@ -70,7 +70,10 @@ jobs:
 
   linux:
     needs: mac
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,4 +92,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ]
-          gh release upload "$GITHUB_REF_NAME" out/Bloodym.deb --clobber
+          gh release upload "$GITHUB_REF_NAME" out/Bloodym-*.deb --clobber
