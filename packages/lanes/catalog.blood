@@ -10,12 +10,11 @@ priv fn told(hits: Result<Vec<core.Card>, innertube.Error>, mut faults: Vec<inne
     }
 }
 
-priv fn fault_news(faults: Vec<innertube.Error>) -> Vec<core.Msg> {
-    if faults.is_empty() { return [] }
-    [.NetworkError { detail: faults[0].explain("Some artists, albums or playlists would not load") }]
+priv fn fault_words(faults: Vec<innertube.Error>) -> str {
+    if faults.is_empty() { "" } else { faults[0].explain("Some artists, albums or playlists would not load") }
 }
 
-priv fn run_catalog(query: str) -> Vec<core.Msg> needs { http.Client, std.tasks.Tasks } {
+priv fn run_catalog(query: str) -> core.Msg needs { http.Client, std.tasks.Tasks } {
     let faults: Vec<innertube.Error> = []
     let shelves: Vec<core.Feed> = []
     scope {
@@ -27,15 +26,13 @@ priv fn run_catalog(query: str) -> Vec<core.Msg> needs { http.Client, std.tasks.
         let c = told(playlists.join_ok(), mut faults)
         shelves = innertube.catalog_feeds(a, b, c)
     }
-    let news: Vec<core.Msg> = [.SearchFound { query: query.clone(), shelves }]
-    for x in fault_news(faults) { news.push(x.clone()) }
-    news
+    .SearchFound { query: query.clone(), shelves, fault: fault_words(faults) }
 }
 
 pub fn catalog_worker(queries: std.sync.Channel<str>, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.tasks.Tasks, Front } {
     while (try queries.recv()).ok() is .Some(first) {
         let waiting: Vec<str> = [move first]
         let _ = queries.drain(mut waiting)
-        tell_all(run_catalog(waiting[waiting.len() - 1]), inbox)
+        tell_all([run_catalog(waiting[waiting.len() - 1])], inbox)
     }
 }

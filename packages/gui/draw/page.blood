@@ -77,13 +77,19 @@ priv fn draw_other(mut v: ui.View<Msg>, look: Covers, s: State, page: Page, b: u
 priv fn draw_above(mut v: ui.View<Msg>, look: Covers, s: State, page: Page) {
     let tall = s.top_rack_h()
     if tall > 0.0 {
-        v.col("top", ui.Box { h: px(tall), pad: ui.Insets.xy(MARGIN, 0.0) }) { v => if !s.core.lib.found.is_empty() { draw_rack(mut v, look, s, 0) } }
+        v.col("top", ui.Box { h: px(tall), pad: ui.Insets.xy(MARGIN, 0.0) }) { v => draw_top_rack(mut v, look, s) }
     }
     if page.rows > 0 { v.col("names", fill_v(HEAD)) { v => draw_titles(mut v, look, s) } }
 }
 
+priv fn draw_top_rack(mut v: ui.View<Msg>, look: Covers, s: State) {
+    if !s.core.lib.found.is_empty() { return draw_rack(mut v, look, s, 0) }
+    v.col("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => spinner(mut v, "s", 48.0, BLOOD) }
+}
+
 priv fn draw_head(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>) {
     if s.core.page == .Home { return draw_home_head(mut v, look, s) }
+    if s.core.page == .Search && !s.search_blank() { return draw_search_head(mut v, look, s, rows) }
     if rows.is_empty() { draw_bare_head(mut v, look, s) } else { draw_hero(mut v, look, s, rows) }
 }
 
@@ -117,26 +123,54 @@ priv fn draw_hero_words(mut v: ui.View<Msg>, s: State, hero: Hero, rows: Vec<u32
         v.describe_heading()
         if !hero.about.is_empty() { line(mut v, "about", hero.about, .Fill, type_of(14.5, REGULAR, 0xc4b9bb)) }
         v.spacer("s", .Fill, px(3.0))
-        v.row("facts", ui.Box { gap: 7.0, align: .Center }) { v =>
-            word(mut v, "n", count_songs(rows.len()), type_of(14.5, HALF, TEXT))
-            line(mut v, "l", length(s.total_ms(rows)), .Fill, type_of(14.5, REGULAR, 0xc4b9bb))
+        draw_song_facts(mut v, s, rows)
+    }
+}
+
+priv fn draw_song_facts(mut v: ui.View<Msg>, s: State, rows: Vec<u32>) {
+    v.row("facts", ui.Box { gap: 7.0, align: .Center }) { v =>
+        word(mut v, "n", count_songs(rows.len()), type_of(14.5, HALF, TEXT))
+        line(mut v, "l", length(s.total_ms(rows)), .Fill, type_of(14.5, REGULAR, 0xc4b9bb))
+    }
+}
+
+priv fn draw_search_head(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>) {
+    let hero = s.hero(rows)
+    v.row("find", ui.Box { h: .Fill, gap: 14.0, align: .Center, pad: pad(MARGIN, TOP_H, MARGIN, 0.0) }) { v =>
+        v.stack("art", ui.Box { w: px(SEARCH_ART), h: px(SEARCH_ART), style: v.style(ui.Style { radius: 8.0, bg: .Some(white(0.07)) }) }) { v =>
+            if hero.cover.is_empty() { return sign(mut v, look, "i", "search", SEARCH_ART, 28.0, FAINT) }
+            cover(mut v, look, "c", hero.cover, hero.title, SEARCH_ART, 8.0)
+            pour_over(mut v, s, "hero", SEARCH_ART, SEARCH_ART, 8.0, (SEARCH_ART * 0.5, SEARCH_ART * 0.6))
+        }
+        if !rows.is_empty() { draw_start(mut v, look, s, rows, 40.0) }
+        v.col("words", ui.Box { gap: 3.0 }) { v =>
+            line(mut v, "name", hero.title, .Fill, type_of(20.0, HALF, TEXT))
+            v.describe_heading()
+            draw_found_facts(mut v, s, rows)
         }
     }
 }
 
+priv fn draw_found_facts(mut v: ui.View<Msg>, s: State, rows: Vec<u32>) {
+    if !rows.is_empty() { return draw_song_facts(mut v, s, rows) }
+    if !s.core.searching { line(mut v, "none", "No songs", .Fill, type_of(14.5, REGULAR, DIM)) }
+}
+
 priv fn draw_deeds(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>) {
+    v.row("deeds", ui.Box { h: .Fill, gap: 14.0, align: .Center }) { v => draw_start(mut v, look, s, rows, 54.0) }
+}
+
+priv fn draw_start(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>, size: f32) {
     let mine = s.from == s.page_key()
     let play = if mine { Play.Toggle } else { Play.From { key: s.page_key(), tracks: rows.clone(), at: 0 } }
-    v.row("deeds", ui.Box { h: .Fill, gap: 14.0, align: .Center }) { v =>
-        round_play(mut v, look, "play", 54.0, s.button("hero", mine), .Press { spot: "hero", play })
-        let on = s.core.queue.shuffle
-        switch(mut v, look, "mix", "shuffle", if on { "Shuffle is on" } else { "Shuffle" }, on, .Core(.ToggleShuffle))
-    }
+    round_play(mut v, look, "play", size, s.button("hero", mine), .Press { spot: "hero", play })
+    let on = s.core.queue.shuffle
+    switch(mut v, look, "mix", "shuffle", if on { "Shuffle is on" } else { "Shuffle" }, on, .Core(.ToggleShuffle))
 }
 
 priv fn State.bare_words(s: State) -> (str, str, str) {
     match s.core.page {
-        .Search => if s.core.query.is_empty() { ("Search", "search", "Any song, artist or album on YouTube Music") } else { ("Search", "search", if s.core.lib.found.is_empty() { "Nothing found for “${s.core.query}”" } else { "No songs, but see below" }) }
+        .Search => ("", "search", if s.core.query.is_empty() { "Any song, artist or album on YouTube Music" } else { "Nothing found for “${s.core.query}”" })
         .Liked => ("Liked Songs", "hollow", s.likes_note())
         _ => (s.core.page_title(), "note", "Nothing in here yet")
     }
@@ -148,12 +182,13 @@ priv fn State.awaits_songs(s: State) -> bool {
 
 priv fn draw_bare_head(mut v: ui.View<Msg>, look: Covers, s: State) {
     let (title, name, words) = s.bare_words()
-    let busy = s.core.searching || s.awaits_songs()
     v.col("bare", ui.Box { h: .Fill, pad: pad(MARGIN, PAGE_TOP, MARGIN, 0.0) }) { v =>
-        v.text_box("t", title, .Fill, px(66.0), v.style(type_of(53.0, TITLES, 0xffffff)))
-        v.describe_heading()
+        if !title.is_empty() {
+            v.text_box("t", title, .Fill, px(66.0), v.style(type_of(53.0, TITLES, 0xffffff)))
+            v.describe_heading()
+        }
         v.col("in", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center }) { v =>
-            if busy { return spinner(mut v, "s", 48.0, BLOOD) }
+            if s.awaits_songs() { return spinner(mut v, "s", 48.0, BLOOD) }
             sign(mut v, look, "i", name, 64.0, 52.0, 0x6a5f61)
             v.text("w", words, v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, REGULAR, .Center) }))
         }

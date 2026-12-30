@@ -10,6 +10,10 @@ pub const ROW: f32 = 60.0
 pub const HEAD: f32 = 34.0
 pub const HERO_ART: f32 = 180.0
 pub const HERO_H: f32 = 352.0
+pub const SEARCH_ART: f32 = 64.0
+pub const SEARCH_H: f32 = 152.0
+pub const CARD_LEAST: f32 = 176.0
+pub const SEARCH_CARD_LEAST: f32 = 110.0
 pub const SIDE_ROW: f32 = 58.0
 pub const BRAND_H: f32 = 58.0
 pub const NAV_H: f32 = 90.0
@@ -72,8 +76,8 @@ pub fn Page.span(p: Page, off: f32, view: f32) -> Span {
     Span { first, end: i, top }
 }
 
-pub fn cards(w: f32) -> (u64, f32) {
-    let n = std.num.max(((w + 20.0) / 196.0).to_u64(), 2)
+pub fn cards(w: f32, least: f32) -> (u64, f32) {
+    let n = std.num.max(((w + 20.0) / (least + 20.0)).to_u64(), 2)
     (n, (w + 20.0) / n.to_f32() - 20.0)
 }
 
@@ -134,11 +138,17 @@ priv fn plain_page(rows: u64) -> Page {
 }
 
 priv fn State.search_page(s: State, rows: u64) -> Page {
-    let page = plain_page(rows)
-    page.head += s.top_rack_h()
-    for i in 1..std.num.max(s.core.lib.found.len(), 1) { page.racks.push(s.found_h(i)) }
-    page
+    if s.search_blank() { return plain_page(0) }
+    let names = if rows == 0 { 0.0 } else { HEAD }
+    let racks = [s.found_h(i) for i in 1..std.num.max(s.core.lib.found.len(), 1)]
+    Page { hero: SEARCH_H, head: s.top_rack_h() + names, rows, racks }
 }
+
+pub fn State.search_blank(s: State) -> bool {
+    !s.core.searching && !s.core.finding && s.core.lib.search_ids.is_empty() && s.core.lib.found.is_empty()
+}
+
+pub fn State.card_least(s: State) -> f32 { if s.core.page == .Search { SEARCH_CARD_LEAST } else { CARD_LEAST } }
 
 priv fn State.found_h(s: State, i: u64) -> f32 {
     let shelf = s.core.lib.found[i]

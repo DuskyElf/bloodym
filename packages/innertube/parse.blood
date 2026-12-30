@@ -183,12 +183,12 @@ priv fn read_song_row(el: std.json.Cursor) -> Option<core.Track> {
     parse_responsive_item(item)
 }
 
-priv fn collect_shelf_tracks(section: std.json.Cursor, mut out: Vec<core.Track>) -> bool {
+priv fn collect_rows<T>(section: std.json.Cursor, read: (std.json.Cursor) -> Option<T>, mut out: Vec<T>) -> bool {
     let .Some(shelf) = opt_obj(section, "musicShelfRenderer") else { return is_note(section) }
     let .Some(cur) = opt_list(shelf, "contents") else { return false }
     let whole = true
     while ((try cur.next_elem()).ok() ?? .None) is .Some(el) {
-        if read_song_row(el) is .Some(t) { out.push(move t) } else { whole = whole && is_idle_row(el) }
+        if read(el) is .Some(x) { out.push(move x) } else { whole = whole && is_idle_row(el) }
     }
     whole
 }
@@ -200,15 +200,17 @@ priv fn search_sections(raw: [u8]) -> Option<std.json.Cursor> from { raw } {
     opt_list(list, "contents")
 }
 
-pub fn parse_search(raw: [u8]) -> Option<Vec<core.Track>> {
+priv fn parse_found<T>(raw: [u8], read: (std.json.Cursor) -> Option<T>) -> Option<Vec<T>> {
     let .Some(cur) = search_sections(raw) else { return .None }
-    let out: Vec<core.Track> = []
+    let out: Vec<T> = []
     let odd = false
     while ((try cur.next_elem()).ok() ?? .None) is .Some(section) {
-        if !collect_shelf_tracks(section, mut out) { odd = true }
+        if !collect_rows(section, read, mut out) { odd = true }
     }
     settle(move out, odd)
 }
+
+pub fn parse_search(raw: [u8]) -> Option<Vec<core.Track>> { parse_found(raw, read_song_row) }
 
 priv fn two_row_video_id(item: std.json.Cursor) -> str {
     let .Some(ep) = opt_obj(item, "navigationEndpoint") else { return "" }

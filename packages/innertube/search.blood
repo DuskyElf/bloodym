@@ -14,26 +14,6 @@ priv fn read_found_card(el: std.json.Cursor) -> Option<core.Card> {
     .Some(core.Card { id, title, by: flex_col_text(cols, 1), cover_url: music_thumbnail(item, "thumbnail") })
 }
 
-priv fn collect_cards(section: std.json.Cursor, mut out: Vec<core.Card>) -> bool {
-    let .Some(shelf) = opt_obj(section, "musicShelfRenderer") else { return is_note(section) }
-    let .Some(rows) = opt_list(shelf, "contents") else { return false }
-    let whole = true
-    while ((try rows.next_elem()).ok() ?? .None) is .Some(el) {
-        if read_found_card(el) is .Some(c) { out.push(move c) } else { whole = whole && is_idle_row(el) }
-    }
-    whole
-}
-
-priv fn parse_found(raw: [u8]) -> Option<Vec<core.Card>> {
-    let .Some(cur) = search_sections(raw) else { return .None }
-    let out: Vec<core.Card> = []
-    let odd = false
-    while ((try cur.next_elem()).ok() ?? .None) is .Some(section) {
-        if !collect_cards(section, mut out) { odd = true }
-    }
-    settle(move out, odd)
-}
-
 @derive(Copy)
 pub enum Kind { Artists, Albums, Playlists }
 
@@ -46,9 +26,8 @@ priv fn Kind.part(k: Kind) -> str {
 }
 
 pub fn search_cards(query: str, kind: Kind) -> Vec<core.Card> needs { http.Client } fails { Error } {
-    let body = std.json.encode(SearchBody { query: query.clone(), params: kind.filter() })
-    let raw = post_json(PostSpec { url: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", body, ua: WEB_UA, origin: "https://music.youtube.com" })?
-    let .Some(cards) = parse_found(raw.view_of()) else { fail change_in(kind.part()) }
+    let raw = post_search(SearchBody { query: query.clone(), params: kind.filter() })?
+    let .Some(cards) = parse_found(raw.view_of(), read_found_card) else { fail change_in(kind.part()) }
     cards
 }
 

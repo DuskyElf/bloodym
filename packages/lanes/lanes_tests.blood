@@ -87,6 +87,44 @@ test "a changed search and home are named, a playlist cut short is told and aske
     }
 }
 
+priv layer PathOfFilter: http.Client needs { http.Client } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        let sorted = req.clone()
+        if req.body is .Json { data } {
+            for (code, path) in [("EgWKAQIgA", "artists"), ("EgWKAQIYA", "albums"), ("EgeKAQQoA", "playlists")] {
+                if data.contains(code) { sorted.url = "https://music.example.invalid/$path" }
+            }
+        }
+        http.Client.open(sorted)?
+    }
+    ..
+}
+
+priv fn row_of(id: str) -> str {
+    let row = "{\"musicResponsiveListItemRenderer\":{\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"$id\"}},\"flexColumns\":[{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"simpleText\":\"$id\"}}}]}}"
+    "{\"contents\":{\"tabbedSearchResultsRenderer\":{\"tabs\":[{\"tabRenderer\":{\"content\":{\"sectionListRenderer\":{\"contents\":[{\"musicShelfRenderer\":{\"contents\":[$row]}}]}}}}]}}}"
+}
+
+priv fn card_ids(feed: core.Feed) -> Vec<str> {
+    let out: Vec<str> = []
+    for pick in feed.picks { if pick is .Card(card) { out.push(card.id.clone()) } }
+    out
+}
+
+test "artists come before albums on one shelf and playlists fill the next" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.Client.Stub(.empty()) } {
+        for (path, id) in [("artists", "UC1"), ("albums", "MPREb1"), ("playlists", "VLPL1")] { http.ClientStubCtrl.on_post("/$path", 200, row_of(id)) }
+        provide { PathOfFilter } {
+            let news = run_catalog("moon")
+            assert news is .SearchFound { query, shelves, fault } && query == "moon" && shelves.len() == 2 && fault.is_empty()
+            if news is .SearchFound { shelves, .. } {
+                assert shelves[0].title == "Artists and albums" && card_ids(shelves[0]) == ["UC1", "MPREb1"]
+                assert shelves[1].title == "Playlists" && card_ids(shelves[1]) == ["PL1"]
+            }
+        }
+    }
+}
+
 test "only the newest query is looked up, and a broken answer still ends the wait and is told" {
     provide { std.sys.Host, std.tasks.PoolTasks, Unseen, http.Client.Stub(.empty()) } {
         answer("search", "renamed_sections")
@@ -98,9 +136,8 @@ test "only the newest query is looked up, and a broken answer still ends the wai
         catalog_worker(queries, inbox)
         let news: Vec<core.Msg> = []
         let _ = inbox.drain(mut news)
-        assert news.len() == 2
-        assert news[0] is .SearchFound { query, shelves } && query == "moon" && shelves.is_empty()
-        assert warns_of(news[1], "could not read")
+        assert news.len() == 1
+        assert news[0] is .SearchFound { query, shelves, fault } && query == "moon" && shelves.is_empty() && fault.contains("could not read")
         std.sync.Channel.release(move queries)
         std.sync.Channel.release(move inbox)
     }

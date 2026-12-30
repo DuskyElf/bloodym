@@ -79,6 +79,7 @@ pub struct State {
     pub search_editing: bool = false
     pub searching: bool = false
     pub finding: bool = false
+    pub search_failed: bool = false
     pub home_loading: bool = false
     pub mood: str = ""
     pub palette: Option<Palette> = .None

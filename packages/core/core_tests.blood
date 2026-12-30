@@ -534,12 +534,12 @@ test "artists and albums are awaited until the active query is answered, even wi
     let s = State {}
     on(mut s, .SubmitSearch("a"))
     on(mut s, .SubmitSearch("ab"))
-    on(mut s, .SearchFound { query: "a", shelves: [found_feed()] })
+    on(mut s, .SearchFound { query: "a", shelves: [found_feed()], fault: "" })
     assert s.finding && s.lib.found.is_empty()
-    on(mut s, .SearchFound { query: "ab", shelves: [found_feed()] })
+    on(mut s, .SearchFound { query: "ab", shelves: [found_feed()], fault: "" })
     assert !s.finding && s.lib.found.len() == 1 && s.lib.found[0].items.len() == 1
     on(mut s, .SubmitSearch("abc"))
     assert s.finding && s.lib.found.is_empty()
-    on(mut s, .SearchFound { query: "abc", shelves: [] })
-    assert !s.finding
+    on(mut s, .SearchFound { query: "abc", shelves: [], fault: "No answer" })
+    assert !s.finding && s.toast == "No answer"
 }

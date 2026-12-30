@@ -1040,17 +1040,126 @@ test "a prepared song that starts to sound is told at once and shown as news" {
     assert(!is_quiet_tick(s, .AudioTick { take: 1, status: .Playing, pos_ms: 0, dur_ms: 0 }))
 }
 
-test "songs stay in place when the artists and albums arrive after them" {
-    let s = State { w: 1280.0, h: 820.0 }
+priv fn ask_for(mut s: State, query: str) {
     let cmds = ui.Cmds.new<Msg>()
-    on(mut s, .Ask("a"), mut cmds)
+    on(mut s, .Ask(query.clone()), mut cmds)
     on(mut s, .AskNow, mut cmds)
-    hear(mut s, .SearchLoaded { query: "a", tracks: [core.Track { id: "song" }] })
-    let before = s.page(1).top_of_row(0)
-    let picks: Vec<core.Pick> = [.Card(core.Card { id: "UC1", title: "One" }), .Card(core.Card { id: "UC2", title: "Two" })]
-    let feeds: Vec<core.Feed> = [core.Feed { title: "Artists and albums", shape: .Cards, picks: picks.clone() }, core.Feed { title: "Playlists", shape: .Cards, picks }]
-    hear(mut s, .SearchFound { query: "a", shelves: feeds })
-    let page = s.page(1)
-    assert page.top_of_row(0) == before
-    assert page.racks.len() == 1 && s.shelf(1).title == "Playlists"
+}
+
+priv fn songs_heard(mut s: State, query: str, count: u64) {
+    hear(mut s, .SearchLoaded { query: query.clone(), tracks: [core.Track { id: "s$i", title: "Song $i" } for i in 0..count] })
+}
+
+priv fn found_feed(title: str, mark: str, count: u64) -> core.Feed {
+    core.Feed { title: title.clone(), shape: .Cards, picks: [core.Pick.Card(core.Card { id: "$mark$i", title: "$mark $i" }) for i in 0..count] }
+}
+
+priv fn both_feeds() -> Vec<core.Feed> { [found_feed("Artists and albums", "UC", 12), found_feed("Playlists", "PL", 12)] }
+
+priv fn on_page(name: str) -> ui.Id {
+    ui.key("window").child("all").child("up").child("main").child("sheet").child("page").child(name)
+}
+
+test "a search shows its first shelf over four whole songs, moves none of them, and ends with the next shelf" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        ask_for(mut b.state, "moon")
+        songs_heard(mut b.state, "moon", 20)
+        let top = b.state.page(20).top_of_row(0)
+        hear(mut b.state, .SearchFound { query: "moon", shelves: both_feeds(), fault: "" })
+        assert(b.state.page(20).top_of_row(0) == top && top + ROW * 4.0 <= b.state.main_h())
+        settle_scene(mut b.scene, b.state, b.look)
+        let (_, shelf) = b.middle(on_page("titles").child("top").child("window"))
+        let (_, song) = b.middle(on_page("song").index(0))
+        assert(shelf < song)
+        b.send(.Wheel { x: 420.0, y: 500.0, dy: 99_999.0 })
+        let (x, y) = b.middle(card_at(0, 0).child("t"))
+        b.click(x, y)
+        assert(b.state.core.lib.mix.card.id == "PL0")
+    }
+}
+
+test "a search without songs waits for its shelves before it says that nothing was found" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        ask_for(mut b.state, "moon")
+        songs_heard(mut b.state, "moon", 0)
+        settle_scene(mut b.scene, b.state, b.look)
+        assert(b.scene.rect_of(on_page("head").child("bare").child("in").child("w")) is .None)
+        hear(mut b.state, .SearchFound { query: "moon", shelves: [], fault: "" })
+        settle_scene(mut b.scene, b.state, b.look)
+        assert(b.scene.rect_of(on_page("head").child("bare").child("in").child("w")) is .Some(_))
+    }
+}
+
+test "a page rolled to its end stays within it when no shelves come and when the search is cleared" {
+    let s = State { w: 1280.0, h: 820.0 }
+    ask_for(mut s, "moon")
+    songs_heard(mut s, "moon", 20)
+    on(mut s, .Scroll(99_999.0), mut ui.Cmds.new<Msg>())
+    let was = s.off
+    hear(mut s, .SearchFound { query: "moon", shelves: [], fault: "" })
+    assert(was > 0.0 && s.off <= s.main_most())
+    on(mut s, .ClearAsk, mut ui.Cmds.new<Msg>())
+    assert(s.off == 0.0)
+}
+
+test "a new search opens its shelves from their start and leaves those of the home page" {
+    let s = State { w: 1280.0, h: 820.0 }
+    s.turn("0", 1.0)
+    ask_for(mut s, "moon")
+    hear(mut s, .SearchFound { query: "moon", shelves: both_feeds(), fault: "" })
+    s.turn("find0", 3.0)
+    ask_for(mut s, "rain")
+    hear(mut s, .SearchFound { query: "rain", shelves: both_feeds(), fault: "" })
+    assert(s.slid_to("find0") == 0.0 && s.slid_to("0") == 1.0)
+}
+
+test "asking again while a search runs keeps its shelves and asks nothing twice" {
+    let s = State {}
+    let cmds = ui.Cmds.new<Msg>()
+    ask_for(mut s, "moon")
+    hear(mut s, .SearchFound { query: "moon", shelves: both_feeds(), fault: "" })
+    s.errands = []
+    on(mut s, .AskNow, mut cmds)
+    assert(s.core.lib.found.len() == 2 && s.errands.is_empty())
+    ask_for(mut s, "rain")
+    songs_heard(mut s, "rain", 0)
+    s.errands = []
+    on(mut s, .AskNow, mut cmds)
+    assert(s.errands.is_empty())
+}
+
+priv layer Unwatched: lanes.Front {
+    fn ring() {}
+    fn seen() -> bool { false }
+}
+
+priv fn catalog_news(query: str) -> Vec<core.Msg> needs { http.Client, std.tasks.Tasks, lanes.Front } {
+    let queries = std.sync.Channel.unbounded<str>()
+    let inbox = std.sync.Channel.unbounded<core.Msg>()
+    let _ = queries.try_send(query.clone())
+    std.sync.Channel.close(queries)
+    lanes.catalog_worker(queries, inbox)
+    let news: Vec<core.Msg> = []
+    let _ = inbox.drain(mut news)
+    std.sync.Channel.release(move queries)
+    std.sync.Channel.release(move inbox)
+    news
+}
+
+test "a lookup that fails late says nothing over a newer search or a loading home page" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Unwatched, http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 503 }))
+        let late = catalog_news("moon")
+        let s = State {}
+        ask_for(mut s, "moon")
+        ask_for(mut s, "rain")
+        hear(mut s, .SearchFailed("rain"))
+        s.core.home_loading = true
+        for msg in late { hear(mut s, msg.clone()) }
+        assert(!late.is_empty() && s.core.toast == "Search failed" && s.core.home_loading)
+    }
 }

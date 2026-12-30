@@ -232,8 +232,8 @@ pub struct Hero {
 }
 
 priv fn State.search_hero(s: State, tracks: Vec<u32>) -> Hero {
-    let about = if s.core.searching { "Looking for “${s.core.query}”" } else { "Results for “${s.core.query}”" }
-    Hero { kind: "YouTube Music", title: "Search", about, cover: s.first_cover(tracks) }
+    let title = if s.core.searching { "Looking for “${s.core.query}”" } else { "Results for “${s.core.query}”" }
+    Hero { title, cover: s.first_cover(tracks) }
 }
 
 priv fn kind_of(card: core.Card) -> str {

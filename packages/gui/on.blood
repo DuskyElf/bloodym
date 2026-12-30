@@ -26,7 +26,15 @@ priv fn apply_core(mut s: State, move msg: core.Msg) {
 
 priv fn forward_asks(mut s: State) {
     let asks = std.mem.replace(mut s.core.asks, [])
-    for ask in move asks { s.errands.push(.Core(ask)) }
+    for ask in move asks {
+        if ask is .Search { .. } { open_results(mut s) }
+        s.errands.push(.Core(ask))
+    }
+}
+
+priv fn open_results(mut s: State) {
+    s.off = 0.0
+    s.unwind_found()
 }
 
 priv fn visit(s: State, page: core.Page) -> Visit {
@@ -150,7 +158,8 @@ priv fn door_news(door: Door, account: core.Account) -> str {
     }
 }
 
-priv fn pass_door(mut s: State, account: core.Account) {
+priv fn pass_door(mut s: State, msg: core.Msg) {
+    let .AccountChanged(account) = msg else { return }
     s.leaving = false
     let news = door_news(s.door, account)
     s.door = .Idle
@@ -159,29 +168,37 @@ priv fn pass_door(mut s: State, account: core.Account) {
 
 pub fn hear(mut s: State, move msg: core.Msg) {
     rewind(mut s, msg)
-    if msg is .AccountChanged(account) { pass_door(mut s, account) }
+    pass_door(mut s, msg)
     if msg is .MixLoaded { id, tracks } && id == s.pending {
         let (wanted, songs) = (id.clone(), tracks.clone())
         tell_core(mut s, move msg)
         return play_loaded(mut s, wanted, songs)
     }
     if msg is .MixMore { id, tracks } && id == s.from { queue_more(mut s, tracks) }
+    let found = msg is .SearchFound { .. }
     tell_core(mut s, move msg)
+    if found { s.off = roll(s.off, 0.0, s.main_most()) }
 }
 
 priv fn ask(mut s: State, move text: str, mut cmds: ui.Cmds<Msg>) {
     s.ask = move text
     s.ask_rev += 1
     if s.core.page != .Search { go(mut s, .Search) }
-    if s.ask.trim().is_empty() { return tell_core(mut s, .SearchInput("")) }
+    if s.ask.trim().is_empty() {
+        open_results(mut s)
+        return tell_core(mut s, .SearchInput(""))
+    }
     cmds.after(std.time.millis(160), .AskSettled(s.ask_rev))
+}
+
+priv fn State.asked_well(s: State) -> bool {
+    !s.core.search_failed && (s.core.searching || s.core.finding || !s.core.lib.search_ids.is_empty())
 }
 
 priv fn ask_now(mut s: State) {
     s.ask_rev += 1
     let text = s.ask.trim()
-    if text.is_empty() || (text == s.core.query && !s.core.lib.search_ids.is_empty()) { return }
-    s.off = 0.0
+    if text.is_empty() || (text == s.core.query && s.asked_well()) { return }
     tell_core(mut s, .SubmitSearch(text))
 }
 

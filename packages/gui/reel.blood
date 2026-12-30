@@ -2,6 +2,7 @@ namespace gui
 
 pub const RACK_HEAD: f32 = 62.0
 pub const MOODS: str = "moods"
+pub const FOUND: str = "find"
 priv const SONGS_DEEP: u64 = 4
 priv const TILES_DEEP: u64 = 3
 priv const GLIDE: f32 = 11.0
@@ -33,7 +34,7 @@ pub fn State.reel(s: State, shape: core.Shape, count: u64) -> Reel {
             Reel { shape, count, across, deep: std.num.min((count + across - 1) / across, TILES_DEEP), cell_w: cell_width(w, across, 12.0), cell_h: 76.0, gap: 12.0 }
         }
         .Cards => {
-            let (across, size) = cards(w)
+            let (across, size) = cards(w, s.card_least())
             Reel { shape, count, across, cell_w: size, cell_h: size + 74.0 }
         }
     }
@@ -88,6 +89,12 @@ pub fn State.slip(mut s: State, key: str, by: f32, most: f32) {
 pub fn State.unwind(mut s: State) {
     s.slid = Map.new()
     s.flow.stop_reel()
+    s.slips += 1
+}
+
+pub fn State.unwind_found(mut s: State) {
+    s.slid.retain({ key, _ => !key.starts_with(FOUND) })
+    if s.flow.reel.starts_with(FOUND) { s.flow.stop_reel() }
     s.slips += 1
 }
 
