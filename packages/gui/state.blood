@@ -30,6 +30,7 @@ pub enum Msg {
     Drop(f32),
     LetGo,
     OpenPalette,
+    OpenChannels,
     Pick(u64),
     Escape,
     Stage,

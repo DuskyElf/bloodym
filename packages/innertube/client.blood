@@ -62,6 +62,13 @@ priv struct GuestBody {
 }
 
 @derive(std.Json)
+priv struct ChannelsBody {
+    context: WebContext = WebContext {}
+    requestType: str = "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER"
+    callCircumstance: str = "SWITCHING_USERS_FULL"
+}
+
+@derive(std.Json)
 priv struct NextBody {
     context: WebContext = WebContext {}
     videoId: str
@@ -127,6 +134,7 @@ priv struct PostSpec {
     origin: str = ""
     cookie: str = ""
     proof: str = ""
+    page_id: str = ""
 }
 
 priv fn build_post(spec: PostSpec) -> http.ClientRequest fails { http.InvalidHeader } {
@@ -138,7 +146,9 @@ priv fn build_post(spec: PostSpec) -> http.ClientRequest fails { http.InvalidHea
     if spec.origin.is_empty() { return move req }
     let web = req.with_header("Origin", spec.origin)?
     if spec.cookie.is_empty() { return move web }
-    web.with_header("Cookie", spec.cookie)?.with_header("Authorization", spec.proof)?.with_header("X-Goog-AuthUser", "0")?
+    let own = web.with_header("Cookie", spec.cookie)?.with_header("Authorization", spec.proof)?.with_header("X-Goog-AuthUser", "0")?
+    if spec.page_id.is_empty() { return move own }
+    own.with_header("X-Goog-PageId", spec.page_id)?
 }
 
 priv fn post_json(spec: PostSpec) -> Vec<u8> needs { http.Client } fails { Error } {
@@ -151,7 +161,7 @@ priv fn post_json(spec: PostSpec) -> Vec<u8> needs { http.Client } fails { Error
 
 fn post_as(account: Account, url: str, body: str) -> Vec<u8> needs { http.Client, std.sys.Clock } fails { Error } {
     let proof = if account.signed_in() { account.proof(std.time.wall_ns() / 1_000_000_000) } else { "" }
-    post_json(PostSpec { url: url.clone(), body: body.clone(), ua: WEB_UA, origin: ORIGIN, cookie: account.cookie.clone(), proof })?
+    post_json(PostSpec { url: url.clone(), body: body.clone(), ua: WEB_UA, origin: ORIGIN, cookie: account.cookie.clone(), proof, page_id: account.page_id.clone() })?
 }
 
 pub const NEXT_PART: str = "up next"
@@ -201,6 +211,14 @@ pub fn fetch_profile(account: Account) -> core.Profile needs { http.Client, std.
     let raw = post_as(account, "$ORIGIN/youtubei/v1/account/account_menu?prettyPrint=false", std.json.encode(GuestBody {}))?
     let .Some(profile) = parse_profile(raw.view_of()) else { fail unreadable(raw.view_of(), "your account") }
     profile
+}
+
+pub fn fetch_channels(account: Account) -> Vec<core.Channel> needs { http.Client, std.sys.Clock } fails { Error } {
+    let whole = Account { cookie: account.cookie.clone(), key: account.key.clone() }
+    let raw = post_as(whole, "$ORIGIN/youtubei/v1/account/accounts_list?prettyPrint=false", std.json.encode(ChannelsBody {}))?
+    let found = parse_channels(raw.view_of())
+    if found.is_empty() { fail unreadable(raw.view_of(), "your channels") }
+    found
 }
 
 pub fn fetch_likes(account: Account, next: str) -> SongPage needs { http.Client, std.sys.Clock } fails { Error } {

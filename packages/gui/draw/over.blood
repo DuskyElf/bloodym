@@ -21,12 +21,14 @@ priv fn hit_keys(label: str) -> str {
     ""
 }
 
-priv fn hit_sign(label: str) -> str {
-    for (name, mark) in sign_table_of_hits() { if name == label { return mark.clone() } }
+priv fn hit_sign(h: core.Hit) -> str {
+    if h.msg is .SwitchChannel(_) { return "person" }
+    for (name, mark) in sign_table_of_hits() { if name == h.label { return mark.clone() } }
     "search"
 }
 
 priv fn State.hit_cover(s: State, h: core.Hit) -> str {
+    if h.msg is .SwitchChannel(channel) { return channel.who.photo_url.clone() }
     if h.msg is .PlayTrack(idx) && s.track(idx) is .Some(t) { return t.cover_url.clone() }
     if h.msg is .Go(.Playlist { idx }) && idx.to_u64() < s.core.lib.playlists.len() { return s.playlist_thing(idx.to_u64()).cover }
     ""
@@ -55,7 +57,7 @@ priv fn draw_hit(mut v: ui.View<Msg>, look: Covers, s: State, h: core.Hit, i: u6
     let art = s.hit_cover(h)
     v.row_ix(i, ui.Box { h: px(46.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(st) }) { v =>
         v.on_click(.Pick(i))
-        if art.is_empty() { sign(mut v, look, "i", hit_sign(h.label), 32.0, 20.0, if on { 0xffffff } else { DIM }) } else { cover(mut v, look, "c", art, h.label, 32.0, 4.0) }
+        if art.is_empty() { sign(mut v, look, "i", hit_sign(h), 32.0, 20.0, if on { 0xffffff } else { DIM }) } else { cover(mut v, look, "c", art, h.label, 32.0, 4.0) }
         line(mut v, "t", h.label, .Fill, type_of(16.0, REGULAR, 0xffffff))
         draw_hit_tail(mut v, h, on)
     }

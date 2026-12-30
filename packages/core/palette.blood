@@ -64,6 +64,13 @@ priv fn add_command_hits(s: State, words: Vec<str>, mut best: Vec<(u64, Hit)>) {
     }
 }
 
+priv fn add_channel_hits(s: State, words: Vec<str>, mut best: Vec<(u64, Hit)>) {
+    for h in s.channel_hits() {
+        let k = fuzzy_score(h.label, words)
+        if k > 0 { best.push((k * 10 + 1, h.clone())) }
+    }
+}
+
 priv fn add_playlist_hits(s: State, words: Vec<str>, mut best: Vec<(u64, Hit)>) {
     for i in 0..s.lib.playlists.len() {
         let pl = s.lib.playlists[i]
@@ -103,6 +110,7 @@ pub fn build_palette(s: State, text: str) -> Palette {
     let words = [std.text.lower(w) for w in text.split(" ") if !w.is_empty()]
     let best: Vec<(u64, Hit)> = []
     add_command_hits(s, words, mut best)
+    add_channel_hits(s, words, mut best)
     add_playlist_hits(s, words, mut best)
     if text.trim().len() >= 2 { add_track_hits(s, words, mut best) }
     if !words.is_empty() { best.sort_by { a, b => b.0.cmp(a.0) } }

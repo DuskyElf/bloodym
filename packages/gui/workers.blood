@@ -10,7 +10,7 @@ pub struct Wake {
 pub enum Errand {
     Core(core.Ask),
     Mix { id: str },
-    Restore,
+    Restore { page_id: str },
     SignIn,
     SignOut,
     Update(Chore),
@@ -63,12 +63,18 @@ priv fn door_verb(errand: Errand) -> str {
     }
 }
 
+priv fn account_behind(errand: Errand, cookie: str) -> innertube.Account {
+    let account = innertube.Account.from_cookie(cookie)
+    if errand is .Restore { page_id } { account.page_id = page_id.clone() }
+    account
+}
+
 pub fn account_worker(helper: str, l: Lines) needs { std.sys.Process, std.os.Libc } {
     while (try l.doors.recv()).ok() is .Some(errand) {
         if ask_helper(helper, door_verb(errand)) is .Some(cookie) {
-            l.admit(cookie)
+            l.admit(account_behind(errand, cookie))
         } else {
-            if errand is .Restore { l.admit("") } else { tell(l.lanes.inbox, l.wake, .AccountChanged(if errand is .SignOut { .In } else { .Out })) }
+            if errand is .Restore { .. } { l.admit(innertube.Account {}) } else { tell(l.lanes.inbox, l.wake, .AccountChanged(if errand is .SignOut { .In } else { .Out })) }
         }
     }
 }

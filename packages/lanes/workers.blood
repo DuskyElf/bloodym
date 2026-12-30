@@ -100,8 +100,8 @@ priv fn Call.replaces(c: Call, old: Call) -> bool {
 priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Call>) -> Vec<Call> {
     let picked: Vec<Call> = []
     for call in move waiting {
-        if call is .Session { cookie } {
-            mixes.seat(innertube.Account.from_cookie(cookie))
+        if call is .Session(account) {
+            mixes.seat(account)
         } else {
             picked = [old.clone() for old in picked if !call.replaces(old)]
             picked.push(move call)
@@ -153,18 +153,28 @@ priv fn run_profile(account: innertube.Account) -> Vec<core.Msg> needs { http.Cl
     }
 }
 
+priv fn run_channels(account: innertube.Account) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+    if !account.signed_in() { return [] }
+    match try innertube.fetch_channels(account) {
+        .Ok(channels) => [.ChannelsFound(channels)]
+        .Err(e) => e.warning()
+    }
+}
+
 priv struct Shelfman {
     home: HomeDesk = HomeDesk {}
     owes_profile: bool = false
     owes_library: bool = false
+    owes_channels: bool = false
 }
 
-priv fn Shelfman.resting(k: Shelfman) -> bool { k.home.resting() && !k.owes_profile && !k.owes_library }
+priv fn Shelfman.resting(k: Shelfman) -> bool { k.home.resting() && !k.owes_profile && !k.owes_library && !k.owes_channels }
 
-priv fn Shelfman.seat(mut k: Shelfman, cookie: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
-    k.home.account = innertube.Account.from_cookie(cookie)
+priv fn Shelfman.seat(mut k: Shelfman, account: innertube.Account) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
+    k.home.account = account.clone()
     k.owes_profile = true
     k.owes_library = true
+    k.owes_channels = true
     k.home.open("")
 }
 
@@ -172,7 +182,7 @@ priv fn Shelfman.take(mut k: Shelfman, call: Call, lyric_ids: std.sync.Shared<st
     match call {
         .Core(.LoadHome { mood }) => k.home.open(mood)
         .Core(.FetchNext { video_id }) => run_next(video_id, lyric_ids)
-        .Session { cookie } => k.seat(cookie)
+        .Session(account) => k.seat(account)
         _ => []
     }
 }
@@ -186,12 +196,16 @@ priv fn Shelfman.turn_page(mut k: Shelfman) -> Vec<core.Msg> needs { http.Client
         k.owes_library = false
         return [run_library(k.home.account)]
     }
+    if k.owes_channels {
+        k.owes_channels = false
+        return run_channels(k.home.account)
+    }
     k.home.turn_page()
 }
 
 priv fn account_of(call: Call) -> Option<core.Msg> {
-    let .Session { cookie } = call else { return .None }
-    .Some(.AccountChanged(if innertube.Account.from_cookie(cookie).signed_in() { .In } else { .Out }))
+    let .Session(account) = call else { return .None }
+    .Some(.AccountChanged(if account.signed_in() { .In } else { .Out }))
 }
 
 priv fn step_library(mut man: Shelfman, call: Call, l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {

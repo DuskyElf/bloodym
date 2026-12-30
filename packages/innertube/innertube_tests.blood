@@ -115,6 +115,44 @@ test "only a signed in account sends its cookie" {
     }
 }
 
+test "a signed in request names the chosen channel" {
+    provide { std.sys.Host } {
+        let home = std.sys.Fs.read_text("fixtures/home.json")?
+        provide { http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_post("/youtubei/v1/browse", 200, home)
+            let member = Account.from_cookie("SAPISID=k")
+            let _ = fetch_home(member, "")?
+            member.page_id = "1234567890"
+            let _ = fetch_home(member, "")?
+            let sent = http.ClientStubCtrl.requests()
+            assert sent[0].headers.get("X-Goog-PageId") is .None
+            assert sent[1].headers.get("X-Goog-PageId") == .Some("1234567890")
+        }
+    }
+}
+
+test "the channel list names every channel and is asked for the whole account" {
+    provide { std.sys.Host } {
+        let list = std.sys.Fs.read_text("fixtures/channels.json")?
+        provide { http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_post("/youtubei/v1/account/accounts_list", 200, list)
+            let member = Account.from_cookie("SAPISID=k")
+            member.page_id = "1234567890"
+            let found = fetch_channels(member)?
+            assert [c.page_id.clone() for c in found] == ["", "1234567890"]
+            assert found[1].who.name == "Sample Band" && found[1].who.handle == "@sampleband"
+            assert found[1].who.photo_url.starts_with("https://yt3.ggpht.com/sample-band")
+            assert http.ClientStubCtrl.requests()[0].headers.get("X-Goog-PageId") is .None
+        }
+    }
+}
+
+test "an answer without channels is no channel list" {
+    for raw in ["", "[1,null]", "{\"accountItem\":[]}", "{\"actions\":[{\"accountItem\":{\"accountName\":7}}]}", "{\"actions\":["] {
+        assert parse_channels(std.bytes.of_str(raw).view_of()).is_empty()
+    }
+}
+
 test "the account menu names the member with a handle and a photo" {
     provide { std.sys.Host } {
         let menu = std.sys.Fs.read_text("fixtures/account_menu.json")?

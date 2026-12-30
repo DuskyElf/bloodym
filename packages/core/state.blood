@@ -11,6 +11,7 @@ pub enum Ask {
     DropStream,
     LoadLikes { fresh: bool },
     Rate { video_id: str, liked: bool },
+    EnterChannel { page_id: str },
 }
 
 @derive(Eq)
@@ -93,6 +94,8 @@ pub struct State {
     pub account: Account = .Off
     pub plan: Plan = .Unknown
     pub profile: Profile = Profile {}
+    pub channels: Vec<Channel> = []
+    pub channel: str = ""
     pub toast: str = ""
     pub stirs: u64 = 0
     pub quit: bool = false

@@ -323,7 +323,7 @@ test "a guest signs in once from the account section" {
         assert(!b.shows(account_id()))
         greet(mut b.state)
         b.redraw()
-        assert(b.state.errands == [Errand.Restore])
+        assert(b.state.errands == [Errand.Restore { page_id: "" }])
         assert(b.shows(account_id()) && !b.shows(foot_id().child("enter")))
         b.knows(.Out)
         assert(standing(b.state).title == "Guest" && b.state.core.toast.is_empty())
@@ -352,6 +352,24 @@ test "signing out asks first and can be called off" {
         assert(b.state.errands == [Errand.SignOut] && standing(b.state).title == "Signing out")
         b.knows(.Out)
         assert(b.state.core.toast.contains("guest now"))
+    }
+}
+
+test "a member with several channels switches from the account section" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.knows(.In)
+        let switch = account_id().child("card").child("who").child("switch")
+        assert(!b.shows(switch))
+        hear(mut b.state, .ChannelsFound([core.Channel {}, core.Channel { page_id: "77", who: core.Profile { name: "Sample Band" } }]))
+        b.redraw()
+        b.press(switch)
+        let list = b.state.core.palette.clone() ?? core.Palette {}
+        assert([h.label.clone() for h in list.found] == ["Switch to Sample Band"])
+        on(mut b.state, .Pick(0), mut ui.Cmds.new<Msg>())
+        assert(b.state.errands == [Errand.Restore { page_id: "77" }])
+        assert(b.state.core.account == .Waiting)
     }
 }
 
@@ -495,7 +513,7 @@ test "the likes desk loads every page, sends hearts between pages and reports a 
             http.ClientStubCtrl.on_post("/youtubei/v1/browse", 200, first)
             http.ClientStubCtrl.on_post("/youtubei/v1/like/like", 200, "{}")
             let desk = LikesDesk {}
-            let _ = desk.take(.Session { cookie: "SAPISID=k" })
+            let _ = desk.take(.Session(innertube.Account.from_cookie("SAPISID=k")))
             assert(desk.resting())
             let _ = desk.take(.Core(.LoadLikes { fresh: false }))
             assert(!desk.resting())

@@ -4,7 +4,7 @@ namespace lanes
 pub enum Call {
     Core(core.Ask),
     Mix { id: str },
-    Session { cookie: str },
+    Session(innertube.Account),
 }
 
 pub struct Lanes {
@@ -57,8 +57,8 @@ pub fn Lanes.take(l: Lanes, move call: Call) {
 
 pub fn Lanes.order(l: Lanes, move order: core.Order) { let _ = l.orders.try_send(.Order(move order)) }
 
-pub fn Lanes.session(l: Lanes, cookie: str) {
-    l.streams.session(cookie)
-    let _ = l.fast.try_send(.Session { cookie: cookie.clone() })
-    let _ = l.library.try_send(.Session { cookie: cookie.clone() })
+pub fn Lanes.session(l: Lanes, account: innertube.Account) {
+    l.streams.session(account)
+    let _ = l.fast.try_send(.Session(account.clone()))
+    let _ = l.library.try_send(.Session(account.clone()))
 }

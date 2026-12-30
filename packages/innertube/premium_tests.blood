@@ -68,7 +68,7 @@ test "a premium desk opens the best stream and keeps one player script" {
             http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, full_answer("locked"))
             http.ClientStubCtrl.on_get("/play", 206, "ab")
             let desk = Desk { lock: Lock { helper: "fixtures/unlock.sh", dir: dir.clone(), patient: true } }
-            desk.seat("SAPISID=k")
+            desk.seat(Account.from_cookie("SAPISID=k"))
             assert desk.plan == .Premium
             let info = desk.resolve("v1")?
             assert info.bitrate == 268_000 && !info.from_fallback
@@ -93,11 +93,11 @@ test "a desk in a hurry plays as a guest until the player script is there" {
             http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, answer_of(1, "$plain,${format_of(774, "webm; codecs=opus", 268_000, "locked")}"))
             http.ClientStubCtrl.on_get("/play", 206, "ab")
             let quick = Desk { lock: Lock { helper: "fixtures/unlock.sh", dir: dir.clone() } }
-            quick.seat("SAPISID=k")
+            quick.seat(Account.from_cookie("SAPISID=k"))
             assert http.ClientStubCtrl.requests().is_empty()
             assert quick.resolve("v1")?.bitrate == 134_000
             let patient = Desk { lock: Lock { helper: "fixtures/unlock.sh", dir: dir.clone(), patient: true } }
-            patient.seat("SAPISID=k")
+            patient.seat(Account.from_cookie("SAPISID=k"))
             assert patient.plan == .Premium && quick.plan == .Unknown
             assert quick.resolve("v1")?.bitrate == 268_000
             assert quick.plan == .Premium
@@ -117,10 +117,10 @@ test "a stream that will not open falls back to the guest one" {
             http.ClientStubCtrl.on_post("/youtubei/v1/player", 200, both)
             http.ClientStubCtrl.on_get("/play", 206, "ab")
             let desk = Desk { lock: Lock { helper: "fixtures/unlock.sh", dir: dir.clone(), patient: true } }
-            desk.seat("SAPISID=k")
+            desk.seat(Account.from_cookie("SAPISID=k"))
             for _ in 0..4 { assert desk.resolve("v1")?.bitrate == 134_000 }
             assert !desk.lock.usable()
-            desk.seat("")
+            desk.seat(Account {})
             assert desk.plan == .Unknown && desk.lock.usable()
         }
         std.sys.Fs.remove_tree(dir)?

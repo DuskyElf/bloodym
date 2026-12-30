@@ -41,14 +41,14 @@ priv fn LikesDesk.rate(d: LikesDesk, video_id: str, liked: bool) -> Vec<core.Msg
     [.LikeSaved { video_id: video_id.clone(), liked, ok }]
 }
 
-priv fn LikesDesk.seat(mut d: LikesDesk, cookie: str) -> Vec<core.Msg> {
-    d = LikesDesk { account: innertube.Account.from_cookie(cookie) }
+priv fn LikesDesk.seat(mut d: LikesDesk, account: innertube.Account) -> Vec<core.Msg> {
+    d = LikesDesk { account: account.clone() }
     []
 }
 
 pub fn LikesDesk.take(mut d: LikesDesk, call: lanes.Call) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
     match call {
-        .Session { cookie } => d.seat(cookie)
+        .Session(account) => d.seat(account)
         .Core(.LoadLikes { fresh }) => d.load(fresh)
         .Core(.Rate { video_id, liked }) => d.rate(video_id, liked)
         _ => []
