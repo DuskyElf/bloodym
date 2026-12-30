@@ -117,8 +117,10 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `⌘[` / `⌘]` | Back / forward |
 | `I` | Now Playing page |
 | `Q` / `L` | Queue / lyrics drawer |
+| Right click, `O` or `Shift F10` | Options for a song: play it next, add it to the queue |
+| `Alt ↑` / `Alt ↓` / `Delete` | Move or remove the focused song of the queue, which can also be dragged |
 
-`Space`, `N`, `P`, `S`, `R`, `M`, `F` and `B` work as in the terminal:
+`Space`, `N`, `P`, `S`, `R`, `M`, `F` and `B` work as in the terminal, `A` and `Shift A` on the row picked with the arrows:
 
 | Key | Action |
 | --- | --- |
@@ -133,7 +135,9 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `+` / `-` / `m` | Volume ±5% / mute |
 | `s` / `r` | Shuffle / repeat |
 | `f` / `F` | Like current / selected track |
-| `a` | Add selected track to queue |
+| `a` / `A` | Add selected track to the end of the queue / play it next |
+| `o` | Options for the selected track |
+| `Tab` | Step into the queue and back: `J` / `K` move the song, `A` plays it next, `x` removes it |
 | `1` / `3` | Home / Liked |
 | `P` / `Q` / `L` | Now Playing / Queue / Lyrics drawer |
 | `b` | Compact sidebar |
