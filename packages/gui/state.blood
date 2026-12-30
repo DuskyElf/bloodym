@@ -193,7 +193,7 @@ priv fn State.song_thing(s: State, i: u64, at: u64, idx: u32) -> Thing {
 }
 
 pub fn State.shelf_thing(s: State, i: u64, at: u64) -> Thing {
-    match s.core.lib.shelves[i].items[at] {
+    match s.shelf(i).items[at] {
         .Song(idx) => s.song_thing(i, at, idx)
         .Card(card) => s.card_thing(card)
     }

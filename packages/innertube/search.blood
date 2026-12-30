@@ -1,0 +1,52 @@
+namespace innertube
+
+priv const ALBUMS: str = "EgWKAQIYAWoMEAMQBBAJEAoQBRAV"
+priv const ARTISTS: str = "EgWKAQIgAWoMEAMQBBAJEAoQBRAV"
+priv const PLAYLISTS: str = "EgeKAQQoAEABagwQAxAEEAkQChAFEBU%3D"
+priv const ARTISTS_MOST: u64 = 3
+
+priv fn read_found_card(el: std.json.Cursor) -> Option<core.Card> {
+    let .Some(item) = opt_obj(el, "musicResponsiveListItemRenderer") else { return .None }
+    let id = card_id(text_in(item, "navigationEndpoint.browseEndpoint", "browseId"))
+    let .Some(cols) = opt_obj(item, "flexColumns") else { return .None }
+    let title = flex_col_text(cols, 0)
+    if id.is_empty() || title.is_empty() { return .None }
+    .Some(core.Card { id, title, by: flex_col_text(cols, 1), cover_url: music_thumbnail(item, "thumbnail") })
+}
+
+priv fn parse_found(raw: [u8]) -> Vec<core.Card> {
+    let out: Vec<core.Card> = []
+    let .Some(cur) = search_sections(raw) else { return out }
+    while ((try cur.next_elem()).ok() ?? .None) is .Some(section) {
+        let .Some(shelf) = opt_obj(section, "musicShelfRenderer") else { continue }
+        let .Some(rows) = opt_list(shelf, "contents") else { continue }
+        while ((try rows.next_elem()).ok() ?? .None) is .Some(el) {
+            if read_found_card(el) is .Some(c) { out.push(move c) }
+        }
+    }
+    out
+}
+
+priv fn search_cards(query: str, params: str) -> Vec<core.Card> needs { http.Client } {
+    let body = std.json.encode(SearchBody { query: query.clone(), params: params.clone() })
+    let spec = PostSpec { url: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", body, ua: WEB_UA, origin: "https://music.youtube.com" }
+    match try post_json(spec) {
+        .Ok(raw) => parse_found(raw.view_of())
+        .Err(_) => []
+    }
+}
+
+priv fn cards_feed(title: str, cards: Vec<core.Card>) -> core.Feed {
+    core.Feed { title: title.clone(), shape: .Cards, picks: [core.Pick.Card(c.clone()) for c in cards] }
+}
+
+pub fn search_catalog(query: str) -> Vec<core.Feed> needs { http.Client } {
+    let top: Vec<core.Card> = []
+    for c in search_cards(query, ARTISTS) { if top.len() < ARTISTS_MOST { top.push(c.clone()) } }
+    for c in search_cards(query, ALBUMS) { top.push(c.clone()) }
+    let feeds: Vec<core.Feed> = []
+    if !top.is_empty() { feeds.push(cards_feed("Artists and albums", top)) }
+    let lists = search_cards(query, PLAYLISTS)
+    if !lists.is_empty() { feeds.push(cards_feed("Playlists", lists)) }
+    feeds
+}

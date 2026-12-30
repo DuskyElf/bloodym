@@ -46,6 +46,7 @@ pub struct Library {
     pub mix: Mix = Mix {}
     pub own: Vec<Card> = []
     pub search_ids: Vec<u32> = []
+    pub found: Vec<Shelf> = []
     pub rev: u64 = 0
 }
 

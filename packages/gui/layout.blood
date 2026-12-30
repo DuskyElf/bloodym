@@ -123,7 +123,21 @@ priv fn State.home_page(s: State) -> Page {
 
 pub fn State.page(s: State, rows: u64) -> Page {
     if s.core.page == .Home { return s.home_page() }
-    Page { hero: if rows == 0 { 470.0 } else { HERO_H }, head: if rows == 0 { 0.0 } else { HEAD }, rows }
+    let racks = [s.reel(x.shape, x.items.len()).height() for x in s.found()]
+    let top = if racks.is_empty() { 0.0 } else { racks[0] }
+    let under: Vec<f32> = []
+    for i in 1..racks.len() { under.push(racks[i]) }
+    Page { hero: if rows == 0 { 470.0 } else { HERO_H }, head: top + if rows == 0 { 0.0 } else { HEAD }, rows, racks: under }
+}
+
+pub fn State.found(s: State) -> Vec<core.Shelf> {
+    let out: Vec<core.Shelf> = []
+    if s.core.page == .Search { for x in s.core.lib.found { out.push(x.clone()) } }
+    out
+}
+
+pub fn State.shelf(s: State, i: u64) -> core.Shelf {
+    if s.core.page == .Search { s.core.lib.found[i].clone() } else { s.core.lib.shelves[i].clone() }
 }
 
 pub fn State.side_most(s: State) -> f32 {
@@ -154,7 +168,7 @@ priv fn State.place_now(s: State) -> u64 {
     let songs = s.core.lib.mix.tracks.len() + s.core.lib.search_ids.len() + s.core.lib.liked.len() + s.core.lib.own.len()
     let drawn: Vec<u64> = [bits(s.off), bits(s.side_off), bits(s.right_off), bits(s.w), bits(s.h), bits(s.side_w()), bits(s.words.at), bits(s.words.off)]
     drawn.push(s.back.len() * 64 + s.ahead.len())
-    drawn.push(songs * 64 + s.core.lib.shelves.len())
+    drawn.push(songs * 64 + s.core.lib.shelves.len() + s.core.lib.found.len() * 8)
     drawn.push(s.slips)
     drawn.push(bits(s.flow.gap))
     drawn.push(flag(s.staged()) + flag(s.stage_list) * 2 + flag(s.panel() == .Hidden) * 4 + flag(s.core.palette is .None) * 8)

@@ -17,8 +17,8 @@ fn turner(mut v: ui.View<Msg>, look: Covers, key: str, name: str, label: str, ab
 }
 
 fn draw_rack(mut v: ui.View<Msg>, look: Covers, s: State, i: u64) {
-    let shelf = s.core.lib.shelves[i]
-    let key = "$i"
+    let shelf = s.shelf(i)
+    let key = if s.core.page == .Search { "find$i" } else { "$i" }
     let r = s.reel(shelf.shape, shelf.items.len())
     let off = s.slide_of(key, r)
     draw_rack_head(mut v, look, key, shelf, r, off)

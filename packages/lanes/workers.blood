@@ -27,6 +27,12 @@ priv fn run_search(query: str) -> Vec<core.Msg> needs { http.Client } {
     }
 }
 
+priv fn run_catalog(query: str) -> Vec<core.Msg> needs { http.Client } {
+    let shelves = innertube.search_catalog(query)
+    if shelves.is_empty() { return [] }
+    [.SearchFound { query: query.clone(), shelves }]
+}
+
 priv const LYRIC_ID_CAP: u64 = 64
 
 priv fn lookup_lyric_id(cache: std.sync.Shared<std.sync.Mutex<Map<str, str>>>, id: str) -> str {
@@ -112,7 +118,10 @@ priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Call>) -> Vec<Call> {
 
 priv fn run_fast(mut mixes: MixDesk, call: Call, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
     match call {
-        .Core(.Search { query }) => tell_all(run_search(query), inbox)
+        .Core(.Search { query }) => {
+            tell_all(run_search(query), inbox)
+            tell_all(run_catalog(query), inbox)
+        }
         .Mix { id } => {
             for msg in mixes.open(id) { tell(inbox, msg.clone()) }
         }

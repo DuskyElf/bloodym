@@ -50,6 +50,7 @@ pub enum Msg {
     HomeMore { mood: str, shelves: Vec<Feed> },
     SearchLoaded { query: str, tracks: Vec<Track> },
     SearchFailed(str),
+    SearchFound { query: str, shelves: Vec<Feed> },
     NextLoaded { video_id: str, tracks: Vec<Track> },
     LyricsLoaded { result: LyricsResult },
     StreamResolved { track_idx: u32, video_id: str, info: StreamInfo },
@@ -332,6 +333,7 @@ priv fn open_search(mut s: State) {
 priv fn set_query(mut s: State, move text: str) {
     s.query = move text
     s.lib.search_ids = []
+    s.lib.found = []
     s.selected = 0
     s.searching = false
 }
@@ -382,6 +384,22 @@ priv fn on_search_loaded(mut s: State, move query: str, move tracks: Vec<Track>)
     for t in move tracks { ids.push(s.lib.intern(move t)) }
     s.lib.search_ids = move ids
     s.selected = 0
+}
+
+priv fn on_search_found(mut s: State, move query: str, move feeds: Vec<Feed>) {
+    if query != s.query { return }
+    s.lib.found = []
+    for feed in move feeds {
+        let Feed { title, note, shape, picks } = move feed
+        let items: Vec<Item> = [Item.Card(card.clone()) for card in cards_of(picks)]
+        s.lib.found.push(Shelf { title, note, shape, items: move items })
+    }
+}
+
+priv fn cards_of(picks: Vec<Pick>) -> Vec<Card> {
+    let out: Vec<Card> = []
+    for pick in picks { if pick is .Card(card) { out.push(card.clone()) } }
+    out
 }
 
 priv fn on_search_failed(mut s: State, query: str) {
@@ -488,6 +506,7 @@ priv fn on_worker_net(mut s: State, move msg: Msg) {
     match move msg {
         .SearchLoaded { query, tracks } => on_search_loaded(mut s, move query, move tracks)
         .SearchFailed(query) => on_search_failed(mut s, query)
+        .SearchFound { query, shelves } => on_search_found(mut s, move query, move shelves)
         .NextLoaded { video_id, tracks } => on_next_loaded(mut s, video_id, move tracks)
         .LyricsLoaded { result } => on_lyrics_loaded(mut s, move result)
         other => on_cards(mut s, move other)
@@ -524,7 +543,7 @@ priv fn on_net_error(mut s: State, move detail: str) {
 }
 
 priv fn is_worker_net(msg: Msg) -> bool {
-    msg is .SearchLoaded { .. } | .SearchFailed(_) | .NextLoaded { .. } | .LyricsLoaded { .. } | .MixLoaded { .. } | .MixMore { .. } | .LibraryLoaded { .. } || is_likes_msg(msg)
+    msg is .SearchLoaded { .. } | .SearchFailed(_) | .SearchFound { .. } | .NextLoaded { .. } | .LyricsLoaded { .. } | .MixLoaded { .. } | .MixMore { .. } | .LibraryLoaded { .. } || is_likes_msg(msg)
 }
 
 priv fn is_worker_media(msg: Msg) -> bool {
