@@ -31,7 +31,7 @@ fn draw_stage(mut v: ui.View<Msg>, look: Covers, s: State, risen: f32) {
             draw_stage_parts(mut v, look, s, sh)
             draw_stage_head(mut v, look)
         }
-        rolls(mut v) { dy => .RightScroll(dy) }
+        if !s.reads() { rolls(mut v) { dy => .RightScroll(dy) } }
     }
 }
 

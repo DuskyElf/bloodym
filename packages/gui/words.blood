@@ -34,6 +34,8 @@ pub fn State.sings(s: State) -> bool {
     s.shows_words() && !s.core.lyrics_loading && !s.core.lyrics.lines.is_empty()
 }
 
+pub fn State.reads(s: State) -> bool { s.shows_words() && !s.core.lyrics_loading && !s.sings() }
+
 pub fn State.sung_ms(s: State) -> u64 {
     if s.core.play.status != .Playing || s.now_ns < s.words.heard_ns { return s.core.play.pos_ms }
     s.core.play.pos_ms + std.num.min((s.now_ns - s.words.heard_ns) / 1_000_000, GUESS_MOST_MS)
