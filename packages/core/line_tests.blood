@@ -77,6 +77,40 @@ test "removing songs keeps the radio apart from the list" {
     assert ids_of(q) == [2, 3, 6, 9]
 }
 
+test "a moved song counts for the part of the queue it lands in" {
+    for (from, to, then) in [(2u64, 0u64, [9u32, 2, 3, 5, 8]), (2, 1, [2, 3, 5, 9, 8]), (0, 2, [3, 5, 8, 9, 2])] {
+        let q = Queue {}
+        q.start([1, 2], 0)
+        q.append_radio([8, 9])
+        q.move_line(from, to)
+        q.extend([3])
+        q.enqueue(5)
+        assert ids_of(q) == then
+    }
+}
+
+test "songs put next stay next when shuffle is turned on and off" {
+    let q = Queue {}
+    q.start([1, 2, 3, 4, 5, 6, 7, 8], 2)
+    q.play_next(50)
+    q.move_line(4, 0)
+    q.toggle_shuffle()
+    assert q.current() == .Some(3u32) && q.upcoming(2) == [7, 50] && q.order.len() == 9
+    q.move_line(6, 0)
+    let last = q.upcoming(1)[0]
+    q.toggle_shuffle()
+    assert q.current() == .Some(3u32) && q.upcoming(3) == [last, 7, 50] && q.order.len() == 9
+}
+
+test "a played song put next leaves the rest of the list to shuffle" {
+    let q = Queue { repeat: .All }
+    q.start([1, 2, 3, 4, 5, 6, 7, 8], 7)
+    q.play_next(50)
+    let _ = q.skip_ahead(2)
+    q.toggle_shuffle()
+    assert q.current() == .Some(1u32) && q.upcoming(8) != [2, 3, 4, 5, 6, 7, 8, 50]
+}
+
 priv fn listening() -> State {
     let s = State {}
     let ids = [s.lib.intern(Track { id: id.clone(), title: id.clone() }) for id in ["a", "b", "c", "d"]]
