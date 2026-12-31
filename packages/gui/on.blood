@@ -215,11 +215,10 @@ pub fn hear(mut s: State, move msg: core.Msg) {
     if found { s.off = roll(s.off, 0.0, s.main_most()) }
 }
 
-priv fn ask(mut s: State, move text: str, mut cmds: ui.Cmds<Msg>) {
-    s.ask = move text
+priv fn ask(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.ask_rev += 1
     if s.core.page != .Search { go(mut s, .Search) }
-    if s.ask.trim().is_empty() {
+    if s.ask.value.trim().is_empty() {
         open_results(mut s)
         return tell_core(mut s, .SearchInput(""))
     }
@@ -232,7 +231,7 @@ priv fn State.asked_well(s: State) -> bool {
 
 priv fn ask_now(mut s: State) {
     s.ask_rev += 1
-    let text = s.ask.trim()
+    let text = s.ask.value.trim()
     if text.is_empty() || (text == s.core.query && s.asked_well()) { return }
     tell_core(mut s, .SubmitSearch(text))
 }
@@ -241,13 +240,23 @@ priv fn settle_ask(mut s: State, rev: u64) { if rev == s.ask_rev { ask_now(mut s
 
 priv fn on_ask(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
-        .Ask(text) => ask(mut s, move text, mut cmds)
         .AskSettled(rev) => settle_ask(mut s, rev)
         .AskNow => ask_now(mut s)
-        .ClearAsk => ask(mut s, "", mut cmds)
-        _ => {
+        .FocusAsk => {
             uncover(mut s)
             cmds.focus(ask_field())
+        }
+        other => on_ask_text(mut s, move other, mut cmds)
+    }
+}
+
+priv fn on_ask_text(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .AskField(change) => if s.ask.apply_change(change) is .Changed { ask(mut s, mut cmds) }
+        .AskSelect { from, to } => s.ask.select(from, to)
+        _ => {
+            s.ask.set("")
+            ask(mut s, mut cmds)
         }
     }
 }
@@ -303,7 +312,7 @@ priv fn pick(mut s: State, at: u64) {
         if p.found[at].msg is .PlayTrack(_) { leave_list(mut s) }
         tell_core(mut s, p.found[at].msg.clone())
     }
-    s.ask = s.core.query.clone()
+    s.ask.set(s.core.query)
 }
 
 priv fn open_palette(mut s: State, move kind: core.Msg, mut cmds: ui.Cmds<Msg>) {
@@ -420,7 +429,7 @@ priv fn on_account(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
 }
 
-priv fn is_ask(m: Msg) -> bool { m is .Ask(_) | .AskSettled(_) | .AskNow | .ClearAsk | .FocusAsk }
+priv fn is_ask(m: Msg) -> bool { m is .AskField(_) | .AskSelect { .. } | .AskSettled(_) | .AskNow | .ClearAsk | .FocusAsk }
 
 priv fn is_scroll(m: Msg) -> bool { m is .Scroll(_) | .SideScroll(_) | .RightScroll(_) | .Resized { .. } | .Slip { .. } }
 
