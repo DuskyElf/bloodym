@@ -23,6 +23,7 @@ priv fn on_list(mut s: State, move msg: Msg) {
 priv fn on_account(mut s: State, account: Account) {
     s.account = account
     s.mood = ""
+    if s.searching || s.finding { await_search(mut s) }
     if account == .Out {
         s.channels = []
         s.channel = ""

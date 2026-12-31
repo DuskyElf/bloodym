@@ -569,3 +569,34 @@ test "artists and albums are awaited until the active query is answered, even wi
     on(mut s, .SearchFound { query: "abc", shelves: [], fault: "No answer" })
     assert !s.finding && s.toast == "No answer"
 }
+
+priv fn searches_asked(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for ask in std.mem.replace(mut s.asks, []) { if ask is .Search { query } { out.push(query.clone()) } }
+    out
+}
+
+test "a search still waiting when the account changes is asked again, a finished one is not" {
+    let s = State {}
+    on(mut s, .SubmitSearch("moon"))
+    assert searches_asked(mut s) == ["moon"]
+    s.page = .Home
+    on(mut s, .AccountChanged(.In))
+    assert searches_asked(mut s) == ["moon"] && s.searching && s.finding && s.page == .Home
+    on(mut s, .SearchLoaded { query: "moon", tracks: [] })
+    on(mut s, .SearchFound { query: "moon", shelves: [], fault: "" })
+    on(mut s, .AccountChanged(.Out))
+    assert searches_asked(mut s).is_empty() && !s.searching && !s.finding
+}
+
+test "the answer for the new account replaces one for the old account that came late" {
+    let s = State {}
+    on(mut s, .SubmitSearch("moon"))
+    on(mut s, .AccountChanged(.In))
+    on(mut s, .SearchFailed("moon"))
+    on(mut s, .SearchFound { query: "moon", shelves: [], fault: "" })
+    let album = Pick.Card(Card { id: "MPREb1", title: "Moon" })
+    on(mut s, .SearchLoaded { query: "moon", tracks: [] })
+    on(mut s, .SearchFound { query: "moon", shelves: [Feed { title: "Albums", shape: .Cards, picks: [move album] }], fault: "" })
+    assert !s.search_failed && s.lib.found.len() == 1
+}

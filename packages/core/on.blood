@@ -365,6 +365,10 @@ priv fn submit_search(mut s: State, move q: str) {
     s.search_editing = false
     s.palette = .None
     if s.query.is_empty() { return }
+    await_search(mut s)
+}
+
+fn await_search(mut s: State) {
     s.searching = true
     s.finding = true
     s.asks.push(.Search { query: s.query.clone() })
@@ -402,6 +406,7 @@ priv fn accept_palette(mut s: State) {
 priv fn on_search_loaded(mut s: State, move query: str, move tracks: Vec<Track>) {
     if query != s.query { return }
     s.searching = false
+    s.search_failed = false
     let ids: Vec<u32> = []
     for t in move tracks { ids.push(s.lib.intern(move t)) }
     s.lib.search_ids = move ids
@@ -409,7 +414,7 @@ priv fn on_search_loaded(mut s: State, move query: str, move tracks: Vec<Track>)
 }
 
 priv fn on_search_found(mut s: State, query: str, move feeds: Vec<Feed>, move fault: str) {
-    if query != s.query || !s.finding { return }
+    if query != s.query { return }
     s.finding = false
     s.lib.found = shelve(mut s, move feeds)
     if !fault.is_empty() && !s.search_failed { s.toast = move fault }

@@ -20,8 +20,8 @@ priv fn with_warning(move msg: core.Msg, e: innertube.Error) -> Vec<core.Msg> {
     news
 }
 
-priv fn run_search(query: str) -> Vec<core.Msg> needs { http.Client } {
-    match try innertube.search_songs(query) {
+priv fn run_search(account: innertube.Account, query: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+    match try innertube.search_songs(account, query) {
         .Ok(tracks) => [.SearchLoaded { query: query.clone(), tracks }]
         .Err(e) => with_warning(.SearchFailed(query.clone()), e)
     }
@@ -93,28 +93,35 @@ priv fn next_call(calls: std.sync.Channel<Call>, resting: bool) -> Result<Call, 
     if (try calls.recv()).ok() is .Some(call) { .Ok(move call) } else { .Err(.Closed) }
 }
 
-priv fn Call.replaces(c: Call, old: Call) -> bool {
-    c == old || (c is .Core(.Search { .. }) && old is .Core(.Search { .. }))
+priv fn Call.changes(c: Call, account: innertube.Account) -> bool { c is .Session(next) && next != account }
+
+fn changes_account(waiting: Vec<Call>, account: innertube.Account) -> bool {
+    for call in waiting { if call.changes(account) { return true } }
+    false
+}
+
+priv fn Call.replaces(c: Call, old: Call, account: innertube.Account) -> bool {
+    c == old || (old is .Core(.Search { .. }) && (c is .Core(.Search { .. }) || c.changes(account)))
 }
 
 priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Call>) -> Vec<Call> {
     let picked: Vec<Call> = []
     for call in move waiting {
-        if call is .Session(account) {
-            mixes.seat(account)
-        } else {
-            picked = [old.clone() for old in picked if !call.replaces(old)]
-            picked.push(move call)
-        }
+        picked = [old.clone() for old in picked if !call.replaces(old, mixes.account)]
+        if call is .Session(account) { mixes.seat(account) } else { picked.push(move call) }
     }
     picked
 }
 
-priv fn run_fast(mut mixes: MixDesk, call: Call, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
+priv fn run_fast(mut mixes: MixDesk, call: Call, mut later: Vec<Call>, l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
     match call {
-        .Core(.Search { query }) => tell_all(run_search(query), inbox)
+        .Core(.Search { query }) => {
+            let news = run_search(mixes.account, query)
+            let _ = l.fast.drain(mut later)
+            if !changes_account(later, mixes.account) { tell_all(news, l.inbox) }
+        }
         .Mix { id } => {
-            for msg in mixes.open(id) { tell(inbox, msg.clone()) }
+            for msg in mixes.open(id) { tell(l.inbox, msg.clone()) }
         }
         _ => {}
     }
@@ -122,8 +129,12 @@ priv fn run_fast(mut mixes: MixDesk, call: Call, inbox: std.sync.Channel<core.Ms
 
 priv fn flush_fast(mut mixes: MixDesk, first: Call, l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
     let waiting: Vec<Call> = [first.clone()]
-    let _ = l.fast.drain(mut waiting)
-    for call in pick_fast(mut mixes, move waiting) { run_fast(mut mixes, call, l.inbox) }
+    while !waiting.is_empty() {
+        let _ = l.fast.drain(mut waiting)
+        let later: Vec<Call> = []
+        for call in pick_fast(mut mixes, move waiting) { run_fast(mut mixes, call, mut later, l) }
+        waiting = move later
+    }
 }
 
 pub fn fast_worker(dir: str, l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
