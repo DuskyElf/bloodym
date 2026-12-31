@@ -17,7 +17,7 @@ The bottom of the sidebar is the account section. As a guest it says **Guest** a
 
 `bloodym-update` is a small helper beside the app. On macOS, `check` reads the latest published GitHub release, `fetch` downloads `Bloodym.dmg` to `~/Library/Caches/bloodym/update`, and `install` swaps the app and opens it again. A download is used only if its SHA-256 matches the one GitHub lists, its signature is intact and comes from the same signer as the running app, and its version is newer. If the app sits in a folder it cannot change, the button opens the release page instead. The sidebar shows each step (`packages/gui/updates.blood`, `packages/gui/draw/update.blood`).
 
-On Linux, `linux/bloodym-update` only tells. `check` compares the latest release with the `version` file that `scripts/package-linux` puts in the package, and reports it only if it has a `.deb` for this processor. The button then opens the release page.
+On Linux, `linux/bloodym-update` only tells. `check` compares the latest release with the `version` file that `scripts/package-linux` puts in the package, and reports it only if it has a `.deb` for this processor, or an AppImage if the app runs from one. The button then opens the release page.
 
 A copy without the helper, such as one run from source, shows no update button.
 

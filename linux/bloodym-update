@@ -3,8 +3,10 @@ import http.client, json, os, platform, re, subprocess, sys, urllib.request
 
 FEED = "https://api.github.com/repos/gusquadri/bloodym/releases/latest"
 PAGE = "https://github.com/gusquadri/bloodym/releases/latest"
-MINE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../version")
-PACKAGES = {"x86_64": "Bloodym-amd64.deb", "aarch64": "Bloodym-arm64.deb"}
+HOME = os.path.dirname(os.path.realpath(__file__))
+MINE = os.path.join(HOME, "../version")
+KIND = "AppImage" if os.path.exists(os.path.join(HOME, "../../../../AppRun")) else "deb"
+PACKAGES = {"x86_64": f"Bloodym-amd64.{KIND}", "aarch64": f"Bloodym-arm64.{KIND}"}
 BROKEN = (OSError, ValueError, KeyError, TypeError, http.client.HTTPException)
 
 

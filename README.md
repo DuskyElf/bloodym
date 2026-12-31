@@ -51,7 +51,12 @@ It plays straight to AudioToolbox on the Mac and PulseAudio or PipeWire on Linux
 
 ## Install
 
-**Mac** (Apple Silicon, macOS 15 or later): download `Bloodym.dmg` from the [latest release](https://github.com/gusquadri/bloodym/releases/latest), open it and drag Bloodym to Applications.
+**Mac** (Apple Silicon, macOS 15 or later): download `Bloodym.dmg` from the [latest release](https://github.com/gusquadri/bloodym/releases/latest), open it and drag Bloodym to Applications. Or use [Homebrew](https://brew.sh):
+
+```sh
+brew tap gusquadri/bloodym https://github.com/gusquadri/bloodym
+brew install --cask gusquadri/bloodym/bloodym
+```
 
 The Mac app updates itself. It asks GitHub for a newer version when it opens and every hour after that, and a button above your account downloads it and restarts the app when you say so. It installs only versions signed by the same developer. The request says nothing about you or your music.
 
@@ -61,7 +66,21 @@ The Mac app updates itself. It asks GitHub for a newer version when it opens and
 sudo apt install ./Bloodym-*.deb
 ```
 
-Bloodym is then in your applications menu, and `bloodym` starts the terminal version. The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Install the newer file the same way, then reopen Bloodym. On other systems, build it from source as described below.
+Bloodym is then in your applications menu, and `bloodym` starts the terminal version. The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Install the newer file the same way, then reopen Bloodym.
+
+**Other Linux systems** with glibc 2.39 or later, such as Fedora and Arch: from the first release after 1.1.0 there is also an AppImage, `Bloodym-amd64.AppImage` or `Bloodym-arm64.AppImage`. Make it executable and open it:
+
+```sh
+chmod +x Bloodym-*.AppImage
+./Bloodym-*.AppImage
+```
+
+Add `--terminal` for the terminal version. Signing in and Premium's 256 kbps streams use your system's WebKitGTK and keyring, which an AppImage cannot install for you:
+
+```sh
+sudo dnf install python3-gobject gtk3 webkit2gtk4.1 libsecret    # Fedora
+sudo pacman -S python-gobject gtk3 webkit2gtk-4.1 libsecret      # Arch
+```
 
 ## Build from source
 
@@ -102,7 +121,7 @@ The package names are for Ubuntu and Debian. The session is kept in your keyring
 
 If [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, Bloodym falls back to it for songs it cannot open itself.
 
-On x86-64, `scripts/package-linux` builds the `.deb` for x86-64-v2, so that it also runs on processors without AVX2; set `BLOOD_CPU=x86-64-v3` to build it for newer ones only.
+On x86-64, `scripts/package-linux` builds the `.deb` and the AppImage for x86-64-v2, so that it also runs on processors without AVX2; set `BLOOD_CPU=x86-64-v3` to build it for newer ones only.
 
 ### Try it offline
 

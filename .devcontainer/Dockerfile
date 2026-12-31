@@ -33,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     make \
     nasm \
     patchelf \
+    squashfs-tools \
     python3 \
     python3-pip \
     python3-gi \
