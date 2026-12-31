@@ -8,6 +8,7 @@ pub struct Adding {
     pub next: bool
     pub taken: u64 = 0
     pub last: Option<u32> = .None
+    pub at: u64 = 0
 }
 
 fn Card.has_songs(card: Card) -> bool { !card.id.starts_with("UC") }
@@ -18,6 +19,12 @@ fn add_card(mut s: State, card: Card, next: bool) {
     s.adding.push(Adding { id: card.id.clone(), next })
     s.toast = "Adding ${card.title}"
     s.asks.push(.LoadMix { id: card.id.clone() })
+}
+
+fn leave_queue(mut s: State) {
+    s.queue_from = ""
+    s.adding = []
+    s.station = Station {}
 }
 
 priv fn State.take_adding(mut s: State, id: str) -> Option<Adding> {
@@ -41,14 +48,18 @@ priv fn add_songs(mut s: State, move adding: Adding, ids: Vec<u32>) {
     let at = adding.place(s.queue)
     for i in 0..ids.len() { if adding.next { s.queue.put_line(ids[i], at + i) } else { s.queue.enqueue(ids[i]) } }
     adding.taken += ids.len()
-    if !ids.is_empty() { adding.last = .Some(ids[ids.len() - 1]) }
+    if !ids.is_empty() {
+        adding.last = .Some(ids[ids.len() - 1])
+        adding.at = s.queue.first_line() + at + ids.len() - 1
+    }
     s.adding.push(move adding)
     prefetch_upcoming(mut s)
 }
 
 priv fn Adding.place(a: Adding, q: Queue) -> u64 {
     let .Some(last) = a.last else { return 0 }
-    if q.find_line(q.lines(), last) is .Some(line) { line + 1 } else { 0 }
+    let .Some(at) = q.nearest(last, a.at) else { return 0 }
+    std.num.max(at + 1, q.first_line()) - q.first_line()
 }
 
 priv fn told_of(count: u64, next: bool) -> str {

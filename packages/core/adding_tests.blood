@@ -1,0 +1,59 @@
+namespace core
+
+fn ahead(s: State) -> Vec<str> { [s.lib.tracks[i.to_u64()].id.clone() for i in s.queue.upcoming(99)] }
+
+fn hearing(names: [str]) -> State {
+    let s = State {}
+    let ids = [s.lib.intern(Track { id: id.clone(), title: id.clone() }) for id in names]
+    on(mut s, .PlayListAt { tracks: ids, at: 0 })
+    on(mut s, .StreamResolved { track_idx: 0, video_id: names[0].clone(), info: StreamInfo { url: "u" } })
+    on(mut s, .AudioTick { take: s.play.take, status: .Playing, pos_ms: 9_000, dur_ms: 90_000 })
+    s.asks = []
+    s
+}
+
+test "a list is added whole, later pages behind the earlier ones, next or at the end" {
+    for next in [true, false] {
+        let s = hearing(["a", "b"])
+        on(mut s, .AddCard { card: Card { id: "PL1", title: "One" }, next })
+        assert s.asks.contains(.LoadMix { id: "PL1" })
+        on(mut s, .MixLoaded { id: "PL1", tracks: songs(["x", "y"]) })
+        assert s.toast == if next { "2 songs play next" } else { "2 songs added to queue" }
+        on(mut s, .MixMore { id: "PL1", tracks: songs(["z"]) })
+        let whole = if next { ["x", "y", "z", "b"] } else { ["b", "x", "y", "z"] }
+        assert ahead(s) == whole && s.page != .Mix
+        on(mut s, .MixLoaded { id: "PL1", tracks: songs(["x", "y", "z"]) })
+        assert ahead(s) == whole
+    }
+}
+
+priv fn names(s: State) -> Vec<str> { if s.palette is .Some(p) { [h.label.clone() for h in p.found] } else { [] } }
+
+test "a menu offers only what its song or card has" {
+    let s = hearing(["a"])
+    on(mut s, .OpenMenu { item: .Song(0), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue"]
+    let _ = s.lib.intern(Track { id: "a", artist: "Kitehouse", artist_id: "UC1", album: "Dusk", album_id: "MPREb_1" })
+    on(mut s, .OpenMenu { item: .Song(0), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue", "Go to artist", "Go to album"]
+    on(mut s, .OpenCard(Card { id: "MPREb_1", title: "Dusk" }))
+    on(mut s, .OpenMenu { item: .Song(0), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue", "Go to artist"]
+    on(mut s, .OpenMenu { item: .Card(Card { id: "UC1" }), line: .None })
+    assert names(s) == ["Start radio"]
+    on(mut s, .OpenMenu { item: .Card(Card { id: "MPREb_1" }), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue"]
+}
+
+test "a later page follows the page before it, though its last song is in the queue twice" {
+    let s = hearing(["a", "b", "x"])
+    on(mut s, .AddCard { card: Card { id: "PL1", title: "One" }, next: true })
+    on(mut s, .MixLoaded { id: "PL1", tracks: songs(["x"]) })
+    on(mut s, .MixMore { id: "PL1", tracks: songs(["y"]) })
+    assert ahead(s) == ["x", "y", "b", "x"]
+    on(mut s, .Next)
+    on(mut s, .Next)
+    on(mut s, .PlayNext(0))
+    on(mut s, .MixMore { id: "PL1", tracks: songs(["z"]) })
+    assert s.now_id() == "y" && ahead(s) == ["z", "a", "b", "x"]
+}

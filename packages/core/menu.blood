@@ -8,6 +8,10 @@ fn on_menu(mut s: State, move msg: Msg) {
     }
 }
 
+fn State.aimed_item(s: State) -> Option<Item> {
+    if s.line_song() is .Some((_, song)) { .Some(.Song(song)) } else { s.selected_item() }
+}
+
 priv fn State.name_of(s: State, item: Item) -> str {
     match item {
         .Card(card) => card.title.clone()

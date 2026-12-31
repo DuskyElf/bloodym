@@ -245,7 +245,7 @@ priv fn resume_at(s: State, idx: u32) -> u64 {
     if s.play.dur_ms > 3000 && s.play.pos_ms < s.play.dur_ms - 3000 { s.play.pos_ms } else { 0 }
 }
 
-fn step_queue(mut s: State, manual: bool, forward: bool) {
+priv fn step_queue(mut s: State, manual: bool, forward: bool) {
     let next = if forward { s.queue.advance(manual) } else { s.queue.retreat() }
     if next is .Some(idx) {
         request_track_play(mut s, idx)
@@ -451,8 +451,10 @@ priv fn on_next_loaded(mut s: State, video_id: str, move tracks: Vec<Track>) {
     go_on(mut s)
 }
 
-priv fn go_on(mut s: State) {
-    if s.play.starved && s.queue.lines() > 0 { return step_queue(mut s, true, true) }
+fn State.resumes(s: State) -> bool { s.play.starved && s.queue.lines() > 0 }
+
+fn go_on(mut s: State) {
+    if s.resumes() { return step_queue(mut s, true, true) }
     prefetch_upcoming(mut s)
 }
 

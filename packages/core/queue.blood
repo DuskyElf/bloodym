@@ -119,6 +119,18 @@ pub fn Queue.find_line(q: Queue, line: u64, id: u32) -> Option<u64> {
     .None
 }
 
+priv fn apart(a: u64, b: u64) -> u64 { std.num.max(a, b) - std.num.min(a, b) }
+
+fn Queue.nearest(q: Queue, id: u32, at: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..q.order.len() {
+        if q.items[q.order[i]] != id { continue }
+        if best is .Some(b) && apart(b, at) <= apart(i, at) { continue }
+        best = .Some(i)
+    }
+    best
+}
+
 pub fn Queue.lines(q: Queue) -> u64 { q.order.len() - std.num.min(q.first_line(), q.order.len()) }
 
 priv fn Queue.part_at(q: Queue, at: u64) -> Part {
