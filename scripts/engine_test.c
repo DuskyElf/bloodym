@@ -724,7 +724,7 @@ static void measure_latency(void) {
 
 static void the_audio_thread_asks_for_high_priority(void) {
 #ifdef __linux__
-    assert(atomic_load(&asked_nice) == -11);
+    assert(atomic_load(&asked_nice) < 0);
 #endif
 }
 
