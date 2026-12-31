@@ -65,7 +65,7 @@ Bloodym is then in your applications menu, and `bloodym` starts the terminal ver
 
 ## Build from source
 
-Bloodym is written in [Blood](https://blood-lang.org) `0.0.25`.
+Bloodym is written in [Blood](https://blood-lang.org) `0.0.28`.
 
 ### Mac
 
