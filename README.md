@@ -101,7 +101,7 @@ sudo pacman -S --needed python xdg-utils python-gobject gtk3 webkit2gtk-4.1 libs
 
 ## Build from source
 
-Bloodym is written in [Blood](https://blood-lang.org) `0.0.28`.
+Bloodym is written in [Blood](https://blood-lang.org) `0.0.29`.
 
 ### Mac
 

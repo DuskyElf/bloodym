@@ -58,5 +58,5 @@ USER ubuntu
 ENV HOME=/home/ubuntu
 ENV PATH="/home/ubuntu/.blood/bin:${PATH}"
 
-RUN curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh -s -- --version 0.0.28 \
+RUN curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh -s -- --version 0.0.29 \
     && blood --version
