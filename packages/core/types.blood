@@ -22,6 +22,7 @@ pub enum Drawer {
     Now,
     Queue,
     Lyrics,
+    Audio,
 }
 
 @derive(Copy, Eq, Show)
@@ -151,7 +152,59 @@ pub struct StreamInfo {
     pub duration_ms: u64 = 0
     pub expires_at_s: u64 = 0
     pub from_fallback: bool = false
+    pub sample_rate: u32 = 0
+    pub loudness_mdb: i32 = 0
+    pub has_loudness: bool = false
 }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum EqPreset {
+    Flat,
+    Harman,
+    Warm,
+    Vocal,
+    AirPodsPro,
+    SonyXM,
+    HD650,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Crossfeed {
+    Off,
+    Default,
+    Cmoy,
+    Meier,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct AudioSettings {
+    pub normalize: bool = true
+    pub limiter: bool = true
+    pub eq: EqPreset = .Flat
+    pub crossfeed: Crossfeed = .Off
+}
+
+pub const EQ_PRESETS: [EqPreset; 7] = [.Flat, .Harman, .Warm, .Vocal, .AirPodsPro, .SonyXM, .HD650]
+priv const EQ_LABELS: [str; 7] = ["Flat", "Harman Neutral", "Warm", "Vocal", "AirPods Pro", "Sony XM", "HD 650"]
+pub const CROSSFEEDS: [Crossfeed; 4] = [.Off, .Default, .Cmoy, .Meier]
+priv const CROSSFEED_LABELS: [str; 4] = ["Off", "Natural", "Cmoy", "Subtle"]
+
+priv fn place_of<T: std.Eq>(all: [T], one: T) -> u64 {
+    for i in 0..all.len() { if all[i] == one { return i } }
+    0
+}
+
+pub fn EqPreset.code(e: EqPreset) -> i32 { place_of(EQ_PRESETS, e).to_i32() }
+
+pub fn EqPreset.next(e: EqPreset) -> EqPreset { EQ_PRESETS[(place_of(EQ_PRESETS, e) + 1) % EQ_PRESETS.len()] }
+
+pub fn EqPreset.label(e: EqPreset) -> str { EQ_LABELS[place_of(EQ_PRESETS, e)].clone() }
+
+pub fn Crossfeed.code(c: Crossfeed) -> i32 { place_of(CROSSFEEDS, c).to_i32() }
+
+pub fn Crossfeed.next(c: Crossfeed) -> Crossfeed { CROSSFEEDS[(place_of(CROSSFEEDS, c) + 1) % CROSSFEEDS.len()] }
+
+pub fn Crossfeed.label(c: Crossfeed) -> str { CROSSFEED_LABELS[place_of(CROSSFEEDS, c)].clone() }
 
 @derive(Eq)
 pub struct LyricLine {

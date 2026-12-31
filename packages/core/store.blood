@@ -12,6 +12,7 @@ pub struct SavedState {
     pub last_track_id: str = ""
     pub last_pos_ms: u64 = 0
     pub channel: str = ""
+    pub audio: AudioSettings = AudioSettings {}
 }
 
 @derive(std.Json)
@@ -45,6 +46,7 @@ pub fn State.snapshot_saved(s: State) -> SavedState {
         last_track_id: last_id
         last_pos_ms: s.play.pos_ms
         channel: s.channel.clone()
+        audio: s.audio
     }
 }
 
@@ -82,6 +84,7 @@ priv fn apply_saved(mut s: State, move saved: SavedState) {
     s.side_w = saved.side_w
     s.drawer = saved.drawer
     s.channel = saved.channel.clone()
+    s.audio = saved.audio
     if saved.last_track_id.is_empty() { return }
     let .Some(idx) = s.lib.by_id.lookup(saved.last_track_id) else { return }
     s.queue.start([idx], 0)

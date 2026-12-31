@@ -4,11 +4,15 @@ fn draw_right(mut v: ui.View<Msg>, look: Covers, s: State) {
     if s.right_w() == 0.0 { return }
     let st = v.style(ui.Style { bg: .Some(ink(BAR)), clip_children: true })
     v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, style: st }) { v =>
-        if s.panel() == .Queue { draw_queue(mut v, look, s) } else { draw_lyrics(mut v, look, s) }
+        match s.panel() {
+            .Queue => draw_queue(mut v, look, s)
+            .Audio => draw_audio(mut v, look, s)
+            _ => draw_lyrics(mut v, look, s)
+        }
     }
 }
 
-priv fn draw_right_head(mut v: ui.View<Msg>, look: Covers, title: str, d: core.Drawer) {
+fn draw_right_head(mut v: ui.View<Msg>, look: Covers, title: str, d: core.Drawer) {
     v.row("head", ui.Box { h: px(56.0), align: .Center, pad: pad(20.0, 0.0, 12.0, 0.0) }) { v =>
         line(mut v, "t", title, .Fill, type_of(16.0, HALF, TEXT))
         icon(mut v, look, "x", "close", "Close the panel", Glyph { box: 32.0, size: 15.0 }, .Core(.ToggleDrawer(d)))
@@ -24,8 +28,9 @@ fn draw_quiet(mut v: ui.View<Msg>, words: str) {
 pub fn State.liked_now(s: State) -> bool { if s.core.play.track is .Some(idx) { s.core.lib.is_liked(idx) } else { false } }
 
 fn draw_badge(mut v: ui.View<Msg>, look: Covers, s: State) {
-    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.08)) })
+    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.08)), hover_bg: .Some(white(0.14)) })
     v.row("badge", ui.Box { w: .Hug, h: px(28.0), gap: 7.0, align: .Center, pad: pad(10.0, 0.0, 12.0, 0.0), style: st }) { v =>
+        v.on_click(.Core(.ToggleDrawer(.Audio)))
         sign(mut v, look, "i", "wave", 16.0, 16.0, DIM)
         word(mut v, "t", s.badge(), type_of(13.0, MEDIUM, DIM))
     }

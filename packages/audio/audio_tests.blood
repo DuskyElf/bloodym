@@ -65,3 +65,39 @@ test "a source that cannot be opened is a network failure until the next load" {
         assert p.snapshot().failure == .None && p.snapshot().pos_ms == 100
     }
 }
+
+test "a snapshot reports the rate of the output" {
+    provide { Native } {
+        let .Some(p) = Player.open(true) else {
+            assert false
+            return
+        }
+        defer Player.close(move p)
+        assert p.snapshot().output_rate == 0
+        assert p.load_track("fixtures/tone.wav", "", 6000, true)
+        assert p.wait_done() == .Ended
+        let snap = p.snapshot()
+        assert snap.output_rate == 48000
+        assert snap.frames_decoded == 4800 && snap.pos_ms == 100
+    }
+}
+
+test "every sound setting plays a song and its prepared follower" {
+    provide { Native } {
+        let .Some(p) = Player.open(true) else {
+            assert false
+            return
+        }
+        defer Player.close(move p)
+        for preset in 0..7 {
+            p.set_audio(preset % 3 == 0, preset % 2 == 1, preset.to_i32(), (preset % 4).to_i32())
+            assert p.load_track("fixtures/tone.wav", "", -3000, true)
+            p.prepare_track(7, "fixtures/tone.wav", "", 0, false)
+            assert p.wait_done() == .Ended
+            assert p.snapshot().output_rate == 48000
+        }
+        p.set_audio(false, false, 99, -1)
+        assert p.load("fixtures/tone.wav", "")
+        assert p.wait_done() == .Ended
+    }
+}

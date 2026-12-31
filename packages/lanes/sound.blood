@@ -13,26 +13,33 @@ priv fn status_of(st: audio.EngineState) -> core.PlayStatus {
 
 priv fn obey(p: audio.Player, order: core.Order, track: u64) needs { audio.Native } {
     match order {
-        .PlayUrl { url, user_agent, .. } => { let _ = p.load(url, user_agent) }
+        .PlayUrl { url, user_agent, loudness_mdb, has_loudness, .. } => { let _ = p.load_track(url, user_agent, loudness_mdb, has_loudness) }
         .SetPaused(on) => p.set_paused(on)
         .Stop => p.stop()
-        .Prepare { take, url, user_agent } => p.prepare(take, url, user_agent)
+        .Prepare { take, url, user_agent, loudness_mdb, has_loudness } => p.prepare_track(take, url, user_agent, loudness_mdb, has_loudness)
         .Unprepare => p.prepare(0, "", "")
         .SeekMs(ms) => p.seek_ms(track, ms)
         .SetVolume { volume, muted } => p.set_volume(volume, muted)
+        .SetAudio(a) => p.set_audio(a.normalize, a.limiter, a.eq.code(), a.crossfeed.code())
     }
 }
 
 priv const UNSEEN_S: u64 = 20
 
-pub struct Heard { pub take: u64 = 0, pub track: u64 = 0, pub state: audio.EngineState = .Stopped, pub second: u64 = 0, pub held: bool = false }
+pub struct Heard { pub take: u64 = 0, pub track: u64 = 0, pub state: audio.EngineState = .Stopped, pub second: u64 = 0, pub held: bool = false, pub output_rate: u32 = 0 }
 
 pub fn Heard.follow(mut h: Heard, order: core.Order) {
     match order {
-        .PlayUrl { take, .. } => h = Heard { take }
+        .PlayUrl { take, .. } => h = Heard { take, output_rate: h.output_rate }
         .SetPaused(on) => h.held = on
         _ => {}
     }
+}
+
+pub fn Heard.hear_output(mut h: Heard, snap: audio.Snapshot) -> bool {
+    if snap.output_rate == h.output_rate { return false }
+    h.output_rate = snap.output_rate
+    true
 }
 
 pub fn Heard.hear(mut h: Heard, track: u64) -> bool {
@@ -50,6 +57,7 @@ pub fn Heard.tells(h: Heard, state: audio.EngineState, second: u64, seen: bool) 
 }
 
 priv fn Heard.report(mut h: Heard, snap: audio.Snapshot, seen: bool, inbox: std.sync.Channel<core.Msg>) needs { Front } {
+    if h.hear_output(snap) { tell(inbox, .AudioOutput { output_rate: snap.output_rate }) }
     let second = snap.pos_ms / 1000
     let moved = h.hear(snap.track)
     if !moved && !h.tells(snap.state, second, seen) { return }

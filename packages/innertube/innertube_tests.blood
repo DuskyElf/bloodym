@@ -428,3 +428,67 @@ test "fetching lyrics with a cached browse id skips the extra next request" {
         }
     }
 }
+
+priv const DRC_TAG: str = ",\"xtags\":\"drc=1\""
+priv const DUBBED: str = ",\"audioTrack\":{\"isAutoDubbed\":true}"
+priv const ORIGINAL: str = ",\"audioTrack\":{\"audioIsDefault\":true,\"isAutoDubbed\":false}"
+priv const FOREIGN: str = ",\"audioTrack\":{\"audioIsDefault\":false}"
+
+priv fn opus_at(bitrate: u64, extra: str) -> str {
+    "{\"itag\":251,\"url\":\"https://media.example.invalid/$bitrate\",\"mimeType\":\"audio/webm; codecs=opus\",\"bitrate\":$bitrate$extra}"
+}
+
+priv fn played(formats: str, config: str) -> core.StreamInfo {
+    let text = "{\"playabilityStatus\":{\"status\":\"OK\"},$config\"streamingData\":{\"adaptiveFormats\":[$formats]}}"
+    parse_player(std.bytes.of_str(text).view_of(), PLAYER_UA) ?? core.StreamInfo {}
+}
+
+priv fn best_bitrate(formats: str) -> u64 { played(formats, "").bitrate }
+
+test "a stream with its dynamics squeezed loses to the plain one at any bitrate" {
+    let plain = opus_at(130_000, "")
+    for extra in [",\"isDrc\":true", DRC_TAG, ",\"xtags\":\"CggKA2RyYxIBMQ\""] {
+        let squeezed = opus_at(190_000, extra)
+        assert best_bitrate("$squeezed,$plain") == 130_000
+        assert best_bitrate("$plain,$squeezed") == 130_000
+        assert best_bitrate(squeezed) == 190_000
+    }
+    for query in ["?xtags=drc%3D1", "?xtags=drc=1"] {
+        let squeezed = "{\"url\":\"https://media.example.invalid/a$query\",\"mimeType\":\"audio/webm; codecs=opus\",\"bitrate\":190000}"
+        assert best_bitrate("$squeezed,$plain") == 130_000
+    }
+    assert best_bitrate("${opus_at(190_000, ",\"isDrc\":false")},$plain") == 190_000
+}
+
+test "the original voice beats a dubbed one at any bitrate" {
+    for own in ["", ORIGINAL] {
+        for other in [DUBBED, FOREIGN] {
+            let original = opus_at(130_000, own)
+            let dubbed = opus_at(190_000, other)
+            assert best_bitrate("$dubbed,$original") == 130_000
+            assert best_bitrate("$original,$dubbed") == 130_000
+            assert best_bitrate(dubbed) == 190_000
+        }
+    }
+    assert best_bitrate("${opus_at(190_000, DRC_TAG)},${opus_at(130_000, DUBBED)}") == 130_000
+}
+
+test "opus beats a clean aac stream and an absurd bitrate changes nothing" {
+    let aac = "{\"url\":\"https://media.example.invalid/aac\",\"mimeType\":\"audio/mp4; codecs=mp4a\",\"bitrate\":18446744073709551615}"
+    assert best_bitrate("$aac,${opus_at(130_000, "")}") == 130_000
+    assert best_bitrate("$aac,${opus_at(130_000, DUBBED)}") == 18_446_744_073_709_551_615
+}
+
+test "loudness is read from the stream, then from the player, or not at all" {
+    let config = "\"playerConfig\":{\"audioConfig\":{\"loudnessDb\":-7.25}},"
+    let loud = played(opus_at(1000, ",\"loudnessDb\":3.2600002,\"audioSampleRate\":48000"), config)
+    assert loud.has_loudness && loud.loudness_mdb == 3260 && loud.sample_rate == 48_000
+    let quiet = played(opus_at(1000, ",\"loudnessDb\":-4.5,\"audioSampleRate\":\"44100\""), "")
+    assert quiet.has_loudness && quiet.loudness_mdb == -4500 && quiet.sample_rate == 44_100
+    let shared = played(opus_at(1000, ""), config)
+    assert shared.has_loudness && shared.loudness_mdb == -7250 && shared.sample_rate == 0
+    let even = played(opus_at(1000, ",\"loudnessDb\":0"), config)
+    assert even.has_loudness && even.loudness_mdb == 0
+    let unknown = played(opus_at(1000, ""), "")
+    assert unknown.bitrate == 1000 && !unknown.has_loudness && unknown.loudness_mdb == 0
+}

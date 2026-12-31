@@ -201,3 +201,17 @@ test "modified backspace deletes a word in the search box and in the palette" {
     press(mut s, terminal.KEY_BACKSPACE, terminal.MOD_CTRL)
     assert s.palette is .Some(p) && p.text == "paper "
 }
+
+test "the terminal opens the sound drawer with E and shows what the output does" {
+    let s = core.State { drawer: .Hidden }
+    let .Some(msg) = map_event(s, terminal.Event.Key { code: 'E', mods: 0, kind: terminal.KEY_PRESS, key: 'E' }) else { return assert(false) }
+    assert msg == .ToggleDrawer(.Audio)
+    core.on(mut s, msg)
+    core.on(mut s, .SetEq(.HD650))
+    core.on(mut s, .AudioOutput { output_rate: 96_000 })
+    let app = tui.TestApp.new<core.Msg>(120, 36)
+    app.draw { mut v => draw_app(s, mut v) }
+    for part in ["SOUND", "Output: 96 kHz", "Normalization", "Limiter", "HD 650", "Crossfeed", "Ctrl+K"] {
+        assert app.contains(part)
+    }
+}

@@ -144,6 +144,14 @@ static int32_t connect_output(BymSink *s, char *err_buf, int32_t err_cap) {
     return rc;
 }
 
+int32_t bym_sink_device_rate(void) {
+    return 0;
+}
+
+int32_t bym_sink_rate(BymSink *s) {
+    return s ? s->rate : 0;
+}
+
 BymSink *bym_sink_open(int32_t sample_rate, BymStop stop, char *err_buf, int32_t err_cap) {
     BymSink *s = (BymSink *)calloc(1, sizeof(BymSink));
     if (!s) return NULL;

@@ -1,0 +1,88 @@
+namespace gui
+
+priv fn draw_heading(mut v: ui.View<Msg>, key: str, title: str) {
+    v.row(key, ui.Box { h: px(40.0), align: .End, pad: pad(0.0, 0.0, 0.0, 8.0) }) { v =>
+        line(mut v, "t", title, .Fill, type_of(14.5, HALF, TEXT))
+    }
+}
+
+priv fn draw_signal(mut v: ui.View<Msg>, s: State) {
+    let st = v.style(ui.Style { radius: 10.0, bg: .Some(ink(RAISED)) })
+    v.col("signal", ui.Box { gap: 4.0, pad: ui.Insets.xy(14.0, 12.0), style: st }) { v =>
+        let stream = s.stream_text()
+        line(mut v, "stream", if stream.is_empty() { "Nothing playing" } else { stream }, .Fill, type_of(14.0, MEDIUM, TEXT))
+        line(mut v, "output", "Output ${s.core.output_text()}", .Fill, type_of(13.0, REGULAR, DIM))
+        let loud = s.core.loudness_text()
+        if !loud.is_empty() { line(mut v, "loud", loud, .Fill, type_of(13.0, REGULAR, DIM)) }
+    }
+}
+
+priv fn draw_state_chip(mut v: ui.View<Msg>, on: bool) {
+    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { ink(BLOOD) } else { white(0.09) }) })
+    v.row("chip", ui.Box { w: px(44.0), h: px(24.0), align: .Center, justify: .Center, style: st }) { v =>
+        word(mut v, "t", if on { "ON" } else { "OFF" }, type_of(12.0, BOLD, if on { TEXT } else { DIM }))
+    }
+}
+
+priv struct Toggle { key: str, title: str, note: str, on: bool, msg: core.Msg }
+
+priv fn draw_toggle(mut v: ui.View<Msg>, move t: Toggle) {
+    let st = v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.07)) })
+    v.row(t.key, ui.Box { h: px(58.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: st }) { v =>
+        v.on_click(.Core(t.msg))
+        v.col("w", ui.Box { gap: 1.0 }) { v =>
+            line(mut v, "t", t.title, .Fill, type_of(15.0, MEDIUM, TEXT))
+            line(mut v, "n", t.note, .Fill, type_of(13.0, REGULAR, DIM))
+        }
+        draw_state_chip(mut v, t.on)
+    }
+}
+
+priv fn draw_toggles(mut v: ui.View<Msg>, a: core.AudioSettings) {
+    draw_toggle(mut v, Toggle { key: "normalize", title: "Loudness normalization", note: "Attenuation only, no DRC", on: a.normalize, msg: .ToggleNormalize })
+    draw_toggle(mut v, Toggle { key: "limiter", title: "Anti-clipping limiter", note: "Soft ceiling on peak overshoots", on: a.limiter, msg: .ToggleLimiter })
+}
+
+priv fn draw_choice(mut v: ui.View<Msg>, i: u64, label: str, on: bool, move msg: core.Msg) {
+    let rest = if on { ink(BLOOD) } else { white(0.09) }
+    let over = if on { ink(BLOOD) } else { white(0.15) }
+    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(rest), hover_bg: .Some(over) })
+    v.row_ix(i, ui.Box { h: px(32.0), align: .Center, justify: .Center, style: st }) { v =>
+        v.on_click(.Core(msg))
+        word(mut v, "t", label, type_of(13.5, if on { HALF } else { MEDIUM }, TEXT))
+    }
+}
+
+priv struct Choice { label: str, on: bool, msg: core.Msg }
+
+priv fn draw_choices(mut v: ui.View<Msg>, key: str, all: Vec<Choice>) {
+    v.col(key, ui.Box { gap: 8.0 }) { v =>
+        for r in 0..(all.len() + 1) / 2 {
+            v.row_ix(r, ui.Box { h: px(32.0), gap: 8.0 }) { v =>
+                for i in r * 2..std.num.min(r * 2 + 2, all.len()) { draw_choice(mut v, i, all[i].label, all[i].on, all[i].msg.clone()) }
+                if r * 2 + 1 == all.len() { v.spacer("gap", .Fill, px(1.0)) }
+            }
+        }
+    }
+}
+
+priv fn eq_choices(now: core.EqPreset) -> Vec<Choice> {
+    [Choice { label: e.label(), on: e == now, msg: .SetEq(e) } for e in core.EQ_PRESETS]
+}
+
+priv fn feed_choices(now: core.Crossfeed) -> Vec<Choice> {
+    [Choice { label: c.label(), on: c == now, msg: .SetCrossfeed(c) } for c in core.CROSSFEEDS]
+}
+
+fn draw_audio(mut v: ui.View<Msg>, look: Covers, s: State) {
+    draw_right_head(mut v, look, "Sound", .Audio)
+    v.scroll("sound", ui.Box { h: .Fill, gap: 0.0, pad: pad(16.0, 4.0, 16.0, 40.0) }) { v =>
+        draw_signal(mut v, s)
+        v.spacer("s", px(1.0), px(10.0))
+        draw_toggles(mut v, s.core.audio)
+        draw_heading(mut v, "eq-head", "Parametric EQ")
+        draw_choices(mut v, "eq", eq_choices(s.core.audio.eq))
+        draw_heading(mut v, "feed-head", "Headphone crossfeed")
+        draw_choices(mut v, "feed", feed_choices(s.core.audio.crossfeed))
+    }
+}

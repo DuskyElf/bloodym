@@ -84,6 +84,7 @@ priv fn plain_keys(s: State) -> Vec<(ui.KeyIn, Msg)> {
         (ch('o'), .MenuKey),
         (ch('l'), s.words_press()),
         (ch('q'), s.list_press()),
+        (ch('e'), .Core(.ToggleDrawer(.Audio))),
     ]
 }
 

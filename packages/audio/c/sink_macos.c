@@ -80,6 +80,34 @@ static int32_t is_stopped(BymSink *s) {
     return s->stop.callback && s->stop.callback(s->stop.opaque);
 }
 
+static OSStatus read_global(AudioObjectID object, AudioObjectPropertySelector what, void *out, UInt32 size) {
+    AudioObjectPropertyAddress at = { what, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    return AudioObjectGetPropertyData(object, &at, 0, NULL, &size, out);
+}
+
+static void read_device(AudioObjectID device, AudioObjectPropertySelector what, void *out, UInt32 size) {
+    AudioObjectPropertyAddress at = { what, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain };
+    AudioObjectGetPropertyData(device, &at, 0, NULL, &size, out);
+}
+
+static AudioObjectID default_device(void) {
+    AudioObjectID device = kAudioObjectUnknown;
+    OSStatus st = read_global(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, &device, sizeof(device));
+    return st == noErr ? device : kAudioObjectUnknown;
+}
+
+int32_t bym_sink_device_rate(void) {
+    AudioObjectID device = default_device();
+    Float64 rate = 0;
+    if (device == kAudioObjectUnknown) return 0;
+    if (read_global(device, kAudioDevicePropertyNominalSampleRate, &rate, sizeof(rate)) != noErr) return 0;
+    return rate > 0 ? (int32_t)(rate + 0.5) : 0;
+}
+
+int32_t bym_sink_rate(BymSink *s) {
+    return s ? s->rate : 0;
+}
+
 BymSink *bym_sink_open(int32_t sample_rate, BymStop stop, char *err_buf, int32_t err_cap) {
     BymSink *s = (BymSink *)calloc(1, sizeof(BymSink));
     if (!s) return NULL;
@@ -154,18 +182,9 @@ static void rewind_if_dry(BymSink *s) {
     if (dry) bym_sink_flush(s);
 }
 
-static void read_device(AudioObjectID device, AudioObjectPropertySelector what, void *out, UInt32 size) {
-    AudioObjectPropertyAddress at = { what, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain };
-    AudioObjectGetPropertyData(device, &at, 0, NULL, &size, out);
-}
-
 static int64_t device_latency_ms(void) {
-    AudioObjectPropertyAddress at = {
-        kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain
-    };
-    AudioObjectID device = kAudioObjectUnknown;
-    UInt32 size = sizeof(device);
-    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &at, 0, NULL, &size, &device) != noErr) return 0;
+    AudioObjectID device = default_device();
+    if (device == kAudioObjectUnknown) return 0;
     UInt32 latency = 0;
     UInt32 safety = 0;
     Float64 rate = 0;

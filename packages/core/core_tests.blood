@@ -609,3 +609,115 @@ test "a search outlives news of the same account, but not a switch of channel" {
     on(mut s, .AccountChanged(.In))
     assert !s.searching && !s.finding && searches_asked(mut s).is_empty()
 }
+
+priv fn after_audio(msg: Msg) -> State {
+    let s = State {}
+    on(mut s, msg.clone())
+    s
+}
+
+test "audio presets have fixed codes, cycle through all, and carry their names" {
+    let eq: EqPreset = .Flat
+    let labels: Vec<str> = []
+    for i in 0..EQ_PRESETS.len() {
+        assert eq.code() == i.to_i32() && eq == EQ_PRESETS[i]
+        labels.push(eq.label())
+        eq = eq.next()
+    }
+    assert eq == .Flat
+    assert labels == ["Flat", "Harman Neutral", "Warm", "Vocal", "AirPods Pro", "Sony XM", "HD 650"]
+    let feed: Crossfeed = .Off
+    let names: Vec<str> = []
+    for i in 0..CROSSFEEDS.len() {
+        assert feed.code() == i.to_i32() && feed == CROSSFEEDS[i]
+        names.push(feed.label())
+        feed = feed.next()
+    }
+    assert feed == .Off
+    assert names == ["Off", "Natural", "Cmoy", "Subtle"]
+}
+
+test "sound starts normalized and limited, with no shaping" {
+    let a = State {}.audio
+    assert a.normalize && a.limiter
+    assert a.eq == .Flat && a.crossfeed == .Off
+}
+
+test "every sound setting changes the state, reaches the player, and names itself" {
+    let base = AudioSettings {}
+    let cases: Vec<(Msg, AudioSettings, str)> = [
+        (.ToggleNormalize, AudioSettings { normalize: false, ..base }, "Loudness normalization off"),
+        (.ToggleLimiter, AudioSettings { limiter: false, ..base }, "Anti-clipping limiter off"),
+        (.SetEq(.HD650), AudioSettings { eq: .HD650, ..base }, "EQ: HD 650"),
+        (.CycleEq, AudioSettings { eq: .Harman, ..base }, "EQ: Harman Neutral"),
+        (.SetCrossfeed(.Meier), AudioSettings { crossfeed: .Meier, ..base }, "Crossfeed: Subtle"),
+        (.CycleCrossfeed, AudioSettings { crossfeed: .Default, ..base }, "Crossfeed: Natural"),
+    ]
+    for (msg, audio, toast) in cases {
+        let s = after_audio(msg)
+        assert(s.audio == audio && s.orders == [Order.SetAudio(audio)])
+        assert s.toast == toast
+    }
+}
+
+test "the loudness of a stream goes with the order to play it and to prepare it" {
+    let s = State {}
+    let ids = [s.lib.intern(t.clone()) for t in sample_tracks()]
+    on(mut s, .PlayTrack(ids[0]))
+    on(mut s, .StreamResolved { track_idx: ids[0], video_id: "vid1", info: StreamInfo { url: "a", loudness_mdb: 5230, has_loudness: true } })
+    assert s.orders.contains(.PlayUrl { take: s.play.take, url: "a", user_agent: "", loudness_mdb: 5230, has_loudness: true })
+    assert s.loudness_text() == "Turned down 5.2 dB"
+    on(mut s, .ToggleNormalize)
+    assert s.loudness_text() == "5.2 dB over target"
+    s.queue.start([ids[0], ids[1]], 0)
+    s.cache_stream("vid2", StreamInfo { url: "b", loudness_mdb: -900, has_loudness: true, expires_at_s: 600 })
+    on(mut s, .AudioTick { take: s.play.take, status: .Playing, pos_ms: 429_000, dur_ms: 430_000 })
+    assert s.orders.contains(.Prepare { take: s.takes, url: "b", user_agent: "", loudness_mdb: -900, has_loudness: true })
+}
+
+test "the output the player reports is shown with its rate" {
+    let s = State {}
+    assert s.output_text() == "idle"
+    on(mut s, .AudioOutput { output_rate: 44_100 })
+    assert(s.play.output_rate == 44_100 && s.output_text() == "44.1 kHz")
+    on(mut s, .AudioOutput { output_rate: 48_000 })
+    assert s.output_text() == "48 kHz"
+}
+
+test "sound settings survive a restart, and settings from before them still load" {
+    provide { std.sys.MemFs } {
+        let s = after_audio(.SetEq(.SonyXM))
+        on(mut s, .SetCrossfeed(.Cmoy))
+        on(mut s, .ToggleLimiter)
+        s.save_dir("/cfg")?
+        assert State.load_dir("/cfg").audio == s.audio
+        let old = r#"{"volume":65,"muted":false,"shuffle":false,"repeat":"Off","side_compact":false,"side_w":272,"drawer":"Queue","last_track_id":"","last_pos_ms":0}"#
+        std.sys.write_text("/cfg/state.json", old)?
+        let restored = State.load_dir("/cfg")
+        assert(restored.play.volume == 65 && restored.audio == AudioSettings {})
+    }
+}
+
+test "saved sound settings that still name exclusive mode load without it" {
+    provide { std.sys.MemFs } {
+        let old = r#"{"volume":65,"last_track_id":"","last_pos_ms":0,"audio":{"exclusive":true,"normalize":false,"limiter":false,"eq":"SonyXM","crossfeed":"Cmoy"}}"#
+        let s = State {}
+        s.save_dir("/cfg")?
+        std.sys.write_text("/cfg/state.json", old)?
+        s = State.load_dir("/cfg")
+        assert(s.play.volume == 65 && s.toast.is_empty())
+        assert s.audio == AudioSettings { normalize: false, limiter: false, eq: .SonyXM, crossfeed: .Cmoy }
+        s.save_dir("/cfg")?
+        assert !std.sys.Fs.read_text("/cfg/state.json")?.contains("exclusive")
+    }
+}
+
+test "the palette finds every sound setting and preset" {
+    let s = State {}
+    for (words, msg) in [("eq", Msg.CycleEq), ("crossfeed", .CycleCrossfeed), ("limiter", .ToggleLimiter), ("loudness", .ToggleNormalize), ("sound", .ToggleDrawer(.Audio)), ("eq hd", .SetEq(.HD650)), ("crossfeed cmoy", .SetCrossfeed(.Cmoy))] {
+        assert build_palette(s, words).found.any({ h => h.msg == msg })
+    }
+    assert !build_palette(s, "").found.any({ h => h.msg == .SetEq(.Flat) })
+    assert !sound_commands(s).any({ h => std.text.lower(h.label).contains("sh") })
+    assert !preset_commands().any({ h => std.text.lower(h.label).contains("sh") })
+}

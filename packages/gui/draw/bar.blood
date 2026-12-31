@@ -151,6 +151,7 @@ fn State.list_press(s: State) -> Msg { if s.stage_wide() { .StageList(true) } el
 priv fn draw_more(mut v: ui.View<Msg>, look: Covers, s: State, side: f32) {
     v.row("more", ui.Box { w: px(side), gap: 2.0, align: .Center, justify: .End, pad: pad(0.0, 0.0, 18.0, 0.0) }) { v =>
         draw_time(mut v, s)
+        switch(mut v, look, "sound", "wave", "Sound", s.core.drawer == .Audio, .Core(.ToggleDrawer(.Audio)))
         switch(mut v, look, "words", "lyrics", "Lyrics", s.shows_words(), s.words_press())
         switch(mut v, look, "line", "queue", "Queue", s.shows_list(), s.list_press())
         if !s.slim() { draw_loudness(mut v, look, s) }

@@ -1,0 +1,74 @@
+namespace core
+
+pub fn is_audio_msg(msg: Msg) -> bool {
+    msg is .ToggleNormalize | .ToggleLimiter | .SetEq(_) | .CycleEq | .SetCrossfeed(_) | .CycleCrossfeed | .AudioOutput { .. }
+}
+
+pub fn on_audio(mut s: State, move msg: Msg) {
+    match move msg {
+        .ToggleNormalize => toggle_normalize(mut s)
+        .ToggleLimiter => toggle_limiter(mut s)
+        other => on_sound_shape(mut s, move other)
+    }
+}
+
+priv fn on_sound_shape(mut s: State, move msg: Msg) {
+    match move msg {
+        .SetEq(eq) => set_eq(mut s, eq)
+        .CycleEq => set_eq(mut s, s.audio.eq.next())
+        .SetCrossfeed(feed) => set_crossfeed(mut s, feed)
+        .CycleCrossfeed => set_crossfeed(mut s, s.audio.crossfeed.next())
+        other => on_audio_output(mut s, move other)
+    }
+}
+
+priv fn on_audio_output(mut s: State, move msg: Msg) {
+    let .AudioOutput { output_rate } = msg else { return }
+    s.play.output_rate = output_rate
+}
+
+pub fn on_or_off(on: bool) -> str { if on { "On" } else { "Off" } }
+
+priv fn audio_changed(mut s: State, toast: str) {
+    s.toast = toast.clone()
+    s.orders.push(.SetAudio(s.audio))
+}
+
+priv fn toggle_normalize(mut s: State) {
+    s.audio.normalize = !s.audio.normalize
+    audio_changed(mut s, "Loudness normalization ${std.text.lower(on_or_off(s.audio.normalize))}")
+}
+
+priv fn toggle_limiter(mut s: State) {
+    s.audio.limiter = !s.audio.limiter
+    audio_changed(mut s, "Anti-clipping limiter ${std.text.lower(on_or_off(s.audio.limiter))}")
+}
+
+priv fn set_eq(mut s: State, eq: EqPreset) {
+    s.audio.eq = eq
+    audio_changed(mut s, "EQ: ${eq.label()}")
+}
+
+priv fn set_crossfeed(mut s: State, feed: Crossfeed) {
+    s.audio.crossfeed = feed
+    audio_changed(mut s, "Crossfeed: ${feed.label()}")
+}
+
+pub fn rate_text(hz: u32) -> str {
+    let tenths = (hz + 50) / 100
+    if tenths % 10 == 0 { "${tenths / 10} kHz" } else { "${tenths / 10}.${tenths % 10} kHz" }
+}
+
+pub fn State.output_text(s: State) -> str {
+    if s.play.output_rate == 0 { "idle" } else { rate_text(s.play.output_rate) }
+}
+
+priv const LOUDNESS_MAX_MDB: i32 = 24000
+
+pub fn State.loudness_text(s: State) -> str {
+    let .Some(entry) = s.stream_cache.get_view(s.now_id()) else { return "" }
+    if !entry.info.has_loudness || entry.info.loudness_mdb <= 0 { return "" }
+    let tenths = (std.num.min(entry.info.loudness_mdb, LOUDNESS_MAX_MDB) + 50) / 100
+    let db = "${tenths / 10}.${tenths % 10} dB"
+    if s.audio.normalize { "Turned down $db" } else { "$db over target" }
+}

@@ -36,6 +36,7 @@ priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) ->
     let state = move initial
     if live { prepare(mut state) }
     l.order(.SetVolume { volume: state.play.volume, muted: state.play.muted })
+    l.order(.SetAudio(state.audio))
     flush_effects(mut state, l)
     let status: i32 = 0
     provide { FromTerminal(waker) } {

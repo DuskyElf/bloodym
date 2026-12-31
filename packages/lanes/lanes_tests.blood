@@ -272,3 +272,12 @@ test "similar songs are asked for with the words, and only when the queue runs o
         assert lookup_lyric_id(l.lyric_ids, "radio01") == "MPLYt_sample"
     }
 }
+
+test "a new output is told once and outlives a change of song" {
+    let h = Heard {}
+    let snap = audio.Snapshot { output_rate: 48_000 }
+    assert(h.hear_output(snap) && !h.hear_output(snap))
+    h.follow(.PlayUrl { take: 2, url: "", user_agent: "" })
+    assert(h.take == 2 && !h.hear_output(snap))
+    assert(h.hear_output(audio.Snapshot { output_rate: 44_100 }))
+}

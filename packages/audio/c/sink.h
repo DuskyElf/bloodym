@@ -10,7 +10,9 @@ typedef struct {
     void *opaque;
 } BymStop;
 
+int32_t bym_sink_device_rate(void);
 BymSink *bym_sink_open(int32_t sample_rate, BymStop stop, char *err_buf, int32_t err_cap);
+int32_t bym_sink_rate(BymSink *sink);
 void bym_sink_warm(void);
 int32_t bym_sink_write(BymSink *sink, const float *pcm, int32_t frames, char *err_buf, int32_t err_cap);
 int64_t bym_sink_latency_ms(BymSink *sink);

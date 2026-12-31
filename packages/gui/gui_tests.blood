@@ -1592,3 +1592,52 @@ test "a focused card opens its menu by keys and has the focus again after it" {
         assert(b.state.off > 420.0)
     }
 }
+
+priv fn sound_part(key: str) -> ui.Id { ui.key("window").child("all").child("up").child("right").child("sound").child(key) }
+
+priv fn plain_key(letter: u8) -> ui.Input { .Key { key: .Char { ch: letter.to_u32() } } }
+
+test "the sound drawer opens from its key and its place in the bar" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.send(plain_key('e'))
+        assert(b.state.panel() == .Audio && b.shows(sound_part("signal")))
+        b.send(plain_key('e'))
+        assert(b.state.panel() == .Hidden && !b.shows(sound_part("signal")))
+        let button = ui.key("window").child("low").child("bar").child("parts").child("more").child("sound")
+        b.press(button)
+        assert(b.state.core.drawer == .Audio && b.shows(sound_part("signal")))
+        b.send(plain_key('i'))
+        assert(b.state.staged())
+        b.press(button)
+        assert(!b.state.staged() && b.state.panel() == .Audio)
+    }
+}
+
+test "sound settings are set from the drawer and reach the player" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.send(plain_key('e'))
+        b.state.core.orders = []
+        for key in ["normalize", "limiter"] { b.press(sound_part(key)) }
+        b.press(sound_part("eq").index(3).index(6))
+        b.press(sound_part("feed").index(0).index(1))
+        let want = core.AudioSettings { normalize: false, limiter: false, eq: .HD650, crossfeed: .Default }
+        assert(b.state.core.audio == want)
+        assert(b.state.core.orders.len() == 4 && b.state.core.orders[3] == .SetAudio(want))
+    }
+}
+
+test "the badge names the rate and the chosen tuning" {
+    provide { std.sys.Host } {
+        let s = demo_state("fixtures")
+        s.core.cache_stream(s.core.now_id(), core.StreamInfo { url: "a", mime: "audio/webm; codecs=opus", bitrate: 268_000, sample_rate: 48_000 })
+        assert(s.badge() == "Opus 268 kbps · 48 kHz")
+        hear(mut s, .AudioOutput { output_rate: 96_000 })
+        hear(mut s, .SetEq(.HD650))
+        assert(s.badge() == "Opus 268 kbps · 96 kHz · HD 650")
+        assert(s.stream_text() == "Opus 268 kbps · 48 kHz")
+    }
+}
