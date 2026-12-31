@@ -11,7 +11,7 @@
 - **Fast.** The app opens and draws its home page in about 0.1 seconds, and a skip silences the old song at once.
 - **An audio engine that keeps playing.** It rides out dropped connections and lost speakers, and carries on from where you last heard it.
 - **Your music, as you left it.** Sign in to get your own home page, playlists, likes and Premium quality, or just listen as a guest.
-- **It keeps playing.** After the last song of a playlist or a search, similar songs follow.
+- **It keeps playing.** Start a radio from any song, artist, album or playlist, and similar songs follow after the last one of a playlist too.
 - **Lyrics that follow the song**, in the side drawer or on a full Now Playing page.
 - **Built for the keyboard.** `⌘K` finds any song, playlist or command.
 - **At home on the Mac.** Media keys and macOS's Now Playing controls work, and your session stays in the Keychain.
@@ -133,7 +133,9 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `⌘[` / `⌘]` | Back / forward |
 | `I` | Now Playing page |
 | `Q` / `L` | Queue / lyrics drawer |
-| Right click, `O` or `Shift F10` | Options for a song: play it next, add it to the queue |
+| Right click, `O` or `Shift F10` | Options for a song, artist, album or playlist: start a radio, play it next, add it to the queue, go to the artist or album. The keys take the row picked with the arrows or the card focused with `Tab` |
+| `Page Up` / `Page Down` | Scroll the page |
+| `Shift R` | Start a radio from the picked song, or from the one that plays |
 | `Alt ↑` / `Alt ↓` / `Delete` | Move or remove the focused song of the queue, which can also be dragged |
 
 `Space`, `N`, `P`, `S`, `R`, `M`, `F` and `B` work as in the terminal, `A` and `Shift A` on the row picked with the arrows:
@@ -143,7 +145,7 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `Ctrl+K` | Command palette |
 | `/` | Search YouTube Music |
 | `j` / `k` or `↑` / `↓` | Move selection |
-| `Enter` | Play the selected track, or open the selected playlist, album or artist |
+| `Enter` | Play the selected track (from a search, its radio follows), or open the selected playlist, album or artist |
 | `Esc` | Close the search box or palette, or go back to Home |
 | `Space` | Play / pause |
 | `n` / `p` | Next / previous track |
@@ -151,8 +153,9 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `+` / `-` / `m` | Volume ±5% / mute |
 | `s` / `r` | Shuffle / repeat |
 | `f` / `F` | Like current / selected track |
-| `a` / `A` | Add selected track to the end of the queue / play it next |
-| `o` | Options for the selected track |
+| `a` / `A` | Add the selected track, album or playlist to the end of the queue / play it next |
+| `R` | Start a radio from the selected track, artist, album or playlist |
+| `o` | The same and more as a menu |
 | `Tab` | Step into the queue and back: `J` / `K` move the song, `A` plays it next, `x` removes it |
 | `1` / `3` | Home / Liked |
 | `P` / `Q` / `L` | Now Playing / Queue / Lyrics drawer |
