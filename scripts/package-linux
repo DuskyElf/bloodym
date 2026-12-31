@@ -12,6 +12,7 @@ STAGE=out/deb
 APP="$STAGE/usr/lib/bloodym"
 SHARE="$STAGE/usr/share"
 ARCH="$(dpkg --print-architecture)"
+[ "$ARCH" != amd64 ] || export BLOOD_CPU="${BLOOD_CPU:-x86-64-v2}"
 DEB="out/Bloodym-$ARCH.deb"
 FFMPEG="$PWD/out/ffmpeg"
 HELPERS="python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gir1.2-javascriptcoregtk-4.1, gir1.2-secret-1, xdg-utils"

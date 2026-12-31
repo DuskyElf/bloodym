@@ -102,20 +102,7 @@ The package names are for Ubuntu and Debian. The session is kept in your keyring
 
 If [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, Bloodym falls back to it for songs it cannot open itself.
 
-#### Processors without AVX2
-
-Blood builds for x86-64-v3 by default, so on an older Intel or AMD processor, such as a Celeron N3350, the released package stops with "Illegal instruction". Set `BLOOD_CPU` to build a package for x86-64-v2. The compiler itself needs AVX2, so build on a newer computer:
-
-```sh
-docker build -t bloodym-dev .devcontainer
-docker run --rm --user root -e HOME=/home/ubuntu -e BLOOD_CPU=x86-64-v2 -v "$PWD:/work" -w /work bloodym-dev \
-  bash -ec 'blood pkg fetch
-    scripts/ffmpeg
-    ln -sfn "$PWD"/out/ffmpeg/lib/lib* /usr/local/lib/
-    CPATH="$PWD/out/ffmpeg/include" scripts/package-linux'
-```
-
-Then install `out/Bloodym-amd64.deb` on the older one.
+On x86-64, `scripts/package-linux` builds the `.deb` for x86-64-v2, so that it also runs on processors without AVX2; set `BLOOD_CPU=x86-64-v3` to build it for newer ones only.
 
 ### Try it offline
 
