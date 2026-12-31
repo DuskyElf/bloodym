@@ -93,16 +93,22 @@ fn draw_lyrics(mut v: ui.View<Msg>, look: Covers, s: State) {
 fn draw_verses(mut v: ui.View<Msg>, s: State) {
     v.scroll(s.core.lyrics.video_id, ui.Box { h: .Fill, gap: 0.0, pad: pad(22.0, 8.0, 18.0, 110.0) }) { v =>
         let rows = s.core.lyrics.text.split("\n")
-        for i in 0..rows.len() { draw_verse(mut v, i, rows[i].trim()) }
+        for i in 0..rows.len() { draw_verse(mut v, i, rows[i].trim(), s.words_w()) }
         v.spacer("g", .Fill, px(20.0))
         line(mut v, "src", "Words from YouTube Music", .Fill, type_of(13.0, REGULAR, FAINT))
     }
 }
 
-priv fn draw_verse(mut v: ui.View<Msg>, i: u64, words: str) {
+priv fn draw_verse(mut v: ui.View<Msg>, i: u64, words: str, w: f32) {
     if words.is_empty() {
         v.row_ix(i, fill_v(22.0)) { _v => {} }
         return
     }
-    v.col_ix(i, ui.Box { h: .Hug, pad: ui.Insets.xy(0.0, 7.0) }) { v => v.text("t", words, v.style(type_of(24.0, BOLD, 0xf0e8e9))) }
+    let plain = type_of(24.0, BOLD, 0xf0e8e9)
+    let st = suited(words, plain)
+    v.col_ix(i, ui.Box { h: .Hug, gap: 0.0, pad: ui.Insets.xy(0.0, 7.0) }) { v =>
+        if st.font.face == plain.font.face { return v.text("t", words, v.style(plain)) }
+        let rows = break_words(mut v, words, 24.0, w)
+        for k in 0..rows.len() { line(mut v, "$k", rows[k], .Fill, st) }
+    }
 }
