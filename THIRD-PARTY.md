@@ -10,6 +10,7 @@ Bloodym's own code is under the [MIT license](LICENSE). The app also contains th
 | [yt-dlp/ejs](https://github.com/yt-dlp/ejs), with meriyah and astring | Unlicense, ISC and MIT | `assets/solver` |
 | [Geist](https://github.com/vercel/geist-font) font | SIL Open Font License 1.1 | `assets/fonts/Geist-OFL.txt` |
 | [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch) font | SIL Open Font License 1.1 | `assets/fonts/GrenzeGotisch-OFL.txt` |
+| [Hind](https://github.com/itfoundry/hind) font, for Hindi on Linux | SIL Open Font License 1.1 | `assets/fonts/Hind-OFL.txt` |
 
 ## FFmpeg
 

@@ -29,4 +29,4 @@ YouTube sometimes asks a whole network to prove that it is not a bot. The app th
 
 ## Fonts
 
-Fonts are read from `assets/fonts` next to the working directory or the binary's parent. `BLOODYM_FONTS` overrides that.
+Fonts are read from `assets/fonts` next to the working directory or the binary's parent. `BLOODYM_FONTS` overrides that. Japanese, Korean and Chinese on Linux are the exception: they use the installed Noto Sans CJK, which the `.deb` recommends, because its regular and bold files are about 40 MB.

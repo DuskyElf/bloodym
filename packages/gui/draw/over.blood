@@ -72,7 +72,7 @@ fn draw_menu(mut v: ui.View<Msg>, look: Covers, s: State, p: core.Palette) {
 priv fn draw_palette_ask(mut v: ui.View<Msg>, look: Covers, p: core.Palette) {
     v.row("ask", ui.Box { h: px(60.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
         sign(mut v, look, "i", "command", 24.0, 20.0, BLOOD)
-        v.field("q", "Play, find, do", p.text, ui.FieldSpec { h: px(40.0), style: v.style(field_style(20.0, 40.0, MEDIUM)) }) { move t => .Core(.PaletteInput(t)) }
+        v.field("q", "Play, find, do", p.text, ui.FieldSpec { h: px(40.0), style: v.style(suited(p.text, field_style(20.0, 40.0, MEDIUM))) }) { move t => .Core(.PaletteInput(t)) }
         v.on_key(.Down, ui.Mods {}, .Core(.PaletteMove(1)))
         v.on_key(.Up, ui.Mods {}, .Core(.PaletteMove(-1)))
         v.on_key(.Enter, ui.Mods {}, .Pick(p.at))
@@ -96,7 +96,9 @@ priv fn draw_hit_tail(mut v: ui.View<Msg>, h: core.Hit, on: bool) {
     let keys = hit_keys(h.label)
     let quiet = if on { white(0.85) } else { ink(FAINT) }
     if !h.note.is_empty() {
-        v.text_box("n", h.note, px(190.0), px(21.0), v.style(ui.Style { color: .Some(quiet), font: ui.Font.aligned(14.0, REGULAR, .Right) }))
+        let st = ui.Style { color: .Some(quiet), font: ui.Font.sized(14.0, REGULAR) }
+        let w = std.f32.min(measure(mut v, h.note, st), 190.0)
+        v.col("n", ui.Box { w: px(190.0), align: .End }) { v => line_in(mut v, "t", h.note, px(w), 21.0, st) }
     }
     if !keys.is_empty() { word(mut v, "k", keys, type_of(14.0, MEDIUM, if on { 0xffffff } else { FAINT })) }
 }
@@ -120,7 +122,7 @@ fn draw_palette(mut v: ui.View<Msg>, look: Covers, s: State, p: core.Palette) {
 
 fn draw_toast(mut v: ui.View<Msg>, s: State) {
     if s.core.toast.is_empty() { return }
-    let w = std.f32.min(v.measure_text(s.core.toast, ui.Font.sized(14.5, MEDIUM)) + 44.0, 640.0)
+    let w = std.f32.min(measure(mut v, s.core.toast, type_of(14.5, MEDIUM, TEXT)) + 44.0, 640.0)
     float(mut v, "toast", (s.w - w) * 0.5, s.h - BAR_H - 62.0, w, 44.0) { v =>
         v.row("r", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { v =>
             line(mut v, "t", s.core.toast, .Fill, type_of(14.5, MEDIUM, TEXT))
