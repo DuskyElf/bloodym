@@ -78,4 +78,9 @@ ki, khi, after_latin = last_words(draw_words(["कि", "खि", "a कि"]))
 assert unlike(ki, khi) > 0.15, "two Hindi letters look the same"
 assert unlike(ki, after_latin) < 0.15, "a Hindi word changes when a Latin one comes before it"
 print("checked Hindi words: letters differ and keep their shape after a Latin word")
+
+sun, moon = last_words(draw_words(["日", "月"]))
+assert unlike(sun, moon) > 0.15, "two Chinese characters look the same: is fonts-noto-cjk installed?"
+assert len(list(last_words(draw_words(["日月" * 30])))) > 1, "a long Chinese line does not break into rows"
+print("checked Chinese words: characters differ and a long line breaks into rows")
 PY
