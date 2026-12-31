@@ -5,6 +5,11 @@ cd "$(dirname "$0")/.."
 
 fail() { echo "package-linux: $1" >&2; exit 1; }
 
+download() {
+  curl -fsSL --retry 5 --retry-all-errors -o "$work/$1" "$2"
+  echo "$3  $work/$1" | sha256sum -c - >/dev/null
+}
+
 [ "$(uname -s)" = Linux ] || fail "run this in the dev container"
 
 VERSION="${VERSION:-0.0.0}"
@@ -76,9 +81,26 @@ cp -a "$STAGE/usr" "$APPDIR/"
 install -m 755 linux/AppRun "$APPDIR/"
 install -m 644 linux/bloodym.{desktop,png} "$APPDIR/"
 ln -s bloodym.png "$APPDIR/.DirIcon"
-curl -fsSL --retry 5 --retry-all-errors -o "$work/runtime" \
-  "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_VERSION/runtime-$MACHINE"
-echo "$RUNTIME_SHA256  $work/runtime" | sha256sum -c - >/dev/null
+download runtime "https://github.com/AppImage/type2-runtime/releases/download/$RUNTIME_VERSION/runtime-$MACHINE" "$RUNTIME_SHA256"
+download runtime.tar.gz "https://codeload.github.com/AppImage/type2-runtime/tar.gz/refs/tags/$RUNTIME_VERSION" \
+  4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95
+download fuse.tar.xz https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz \
+  70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0
+download squashfuse.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz \
+  db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3
+
+src="$work/src"
+docs="$APPDIR/usr/share/doc/bloodym/appimage"
+mkdir "$src" "$docs"
+tar -xf "$work/runtime.tar.gz" -C "$src"
+tar -xf "$work/fuse.tar.xz" -C "$src" --exclude='*/doc/html' --exclude='*/doc/*.pdf'
+tar -xf "$work/squashfuse.tar.gz" -C "$src"
+install -m 644 "$src/type2-runtime-$RUNTIME_VERSION/LICENSE" "$docs/type2-runtime-LICENSE.txt"
+install -m 644 "$src/fuse-3.15.0/LGPL2.txt" "$docs/libfuse-LGPL.txt"
+install -m 644 "$src/squashfuse-0.5.2/LICENSE" "$docs/squashfuse-LICENSE.txt"
+install -m 644 linux/appimage/*.txt "$docs/"
+tar -cJf "$docs/sources.tar.xz" -C "$src" .
+
 mksquashfs "$APPDIR" "$work/files" -root-owned -noappend -no-xattrs -comp zstd -Xcompression-level 22 -quiet -no-progress
 cat "$work/runtime" "$work/files" >"$APPIMAGE"
 chmod 755 "$APPIMAGE"

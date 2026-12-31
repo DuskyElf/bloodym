@@ -68,18 +68,34 @@ sudo apt install ./Bloodym-*.deb
 
 Bloodym is then in your applications menu, and `bloodym` starts the terminal version. The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Install the newer file the same way, then reopen Bloodym.
 
-**Other Linux systems** with glibc 2.39 or later, such as Fedora and Arch: from the first release after 1.1.0 there is also an AppImage, `Bloodym-amd64.AppImage` or `Bloodym-arm64.AppImage`. Make it executable and open it:
+**AppImage on Linux** (glibc 2.39 or later). Starting with the first release after 1.1.0, download `Bloodym-amd64.AppImage` for Intel or AMD, or `Bloodym-arm64.AppImage` for Arm. Make it executable and run it.
 
 ```sh
 chmod +x Bloodym-*.AppImage
 ./Bloodym-*.AppImage
 ```
 
-Add `--terminal` for the terminal version. Signing in and Premium's 256 kbps streams use your system's WebKitGTK and keyring, which an AppImage cannot install for you:
+Add `--terminal` for the terminal version. If FUSE is unavailable, put `--appimage-extract-and-run` before any other options.
+
+Both versions use the system's PulseAudio libraries. For sound, run PulseAudio or PipeWire with PulseAudio support. The desktop app also needs Wayland and X11 client libraries, a sans-serif font and a Vulkan driver. Most desktops already have these. On a minimal install, use the command for your system.
 
 ```sh
-sudo dnf install python3-gobject gtk3 webkit2gtk4.1 libsecret    # Fedora
-sudo pacman -S python-gobject gtk3 webkit2gtk-4.1 libsecret      # Arch
+# Fedora
+sudo dnf install fuse3 ca-certificates gnutls pulseaudio-libs libwayland-client libxcb \
+  libxkbcommon freetype harfbuzz fontconfig vulkan-loader mesa-vulkan-drivers
+
+# Arch
+sudo pacman -S --needed fuse3 ca-certificates gnutls libpulse wayland libxcb \
+  libxkbcommon freetype2 harfbuzz fontconfig ttf-dejavu vulkan-icd-loader vulkan-swrast
+```
+
+On Arch, `vulkan-swrast` provides software rendering. You can use the Vulkan driver for your GPU instead.
+
+Update notices use Python 3 and `xdg-open`. Signing in and Premium's 256 kbps streams also need WebKitGTK and a desktop keyring.
+
+```sh
+sudo dnf install python3 xdg-utils python3-gobject gtk3 webkit2gtk4.1 libsecret    # Fedora
+sudo pacman -S --needed python xdg-utils python-gobject gtk3 webkit2gtk-4.1 libsecret  # Arch
 ```
 
 ## Build from source
