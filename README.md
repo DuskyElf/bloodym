@@ -51,7 +51,12 @@ It plays straight to AudioToolbox on the Mac and PulseAudio or PipeWire on Linux
 
 ## Install
 
-**Mac** (Apple Silicon, macOS 15 or later): download `Bloodym.dmg` from the [latest release](https://github.com/gusquadri/bloodym/releases/latest), open it and drag Bloodym to Applications.
+**Mac** (Apple Silicon, macOS 15 or later): download `Bloodym.dmg` from the [latest release](https://github.com/gusquadri/bloodym/releases/latest), open it and drag Bloodym to Applications. Or use [Homebrew](https://brew.sh):
+
+```sh
+brew tap gusquadri/bloodym https://github.com/gusquadri/bloodym
+brew install --cask gusquadri/bloodym/bloodym
+```
 
 The Mac app updates itself. It asks GitHub for a newer version when it opens and every hour after that, and a button above your account downloads it and restarts the app when you say so. It installs only versions signed by the same developer. The request says nothing about you or your music.
 
@@ -61,7 +66,37 @@ The Mac app updates itself. It asks GitHub for a newer version when it opens and
 sudo apt install ./Bloodym-*.deb
 ```
 
-Bloodym is then in your applications menu, and `bloodym` starts the terminal version. The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Install the newer file the same way, then reopen Bloodym. On other systems, build it from source as described below.
+Bloodym is then in your applications menu, and `bloodym` starts the terminal version. The app asks GitHub for a newer version when it opens and every hour after that, and a button above your account opens the download page. Install the newer file the same way, then reopen Bloodym.
+
+**AppImage on Linux** (glibc 2.39 or later). Starting with the first release after 1.1.0, download `Bloodym-amd64.AppImage` for Intel or AMD, or `Bloodym-arm64.AppImage` for Arm. Make it executable and run it.
+
+```sh
+chmod +x Bloodym-*.AppImage
+./Bloodym-*.AppImage
+```
+
+Add `--terminal` for the terminal version. If FUSE is unavailable, put `--appimage-extract-and-run` before any other options.
+
+Both versions use the system's PulseAudio libraries. For sound, run PulseAudio or PipeWire with PulseAudio support. The desktop app also needs Wayland and X11 client libraries, a sans-serif font and a Vulkan driver. Most desktops already have these. On a minimal install, use the command for your system.
+
+```sh
+# Fedora
+sudo dnf install fuse3 ca-certificates gnutls pulseaudio-libs libwayland-client libxcb \
+  libxkbcommon freetype harfbuzz fontconfig vulkan-loader mesa-vulkan-drivers
+
+# Arch
+sudo pacman -S --needed fuse3 ca-certificates gnutls libpulse wayland libxcb \
+  libxkbcommon freetype2 harfbuzz fontconfig ttf-dejavu vulkan-icd-loader vulkan-swrast
+```
+
+On Arch, `vulkan-swrast` provides software rendering. You can use the Vulkan driver for your GPU instead.
+
+Update notices use Python 3 and `xdg-open`. Signing in and Premium's 256 kbps streams also need WebKitGTK and a desktop keyring.
+
+```sh
+sudo dnf install python3 xdg-utils python3-gobject gtk3 webkit2gtk4.1 libsecret    # Fedora
+sudo pacman -S --needed python xdg-utils python-gobject gtk3 webkit2gtk-4.1 libsecret  # Arch
+```
 
 ## Build from source
 
@@ -102,7 +137,7 @@ The package names are for Ubuntu and Debian. The session is kept in your keyring
 
 If [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, Bloodym falls back to it for songs it cannot open itself.
 
-On x86-64, `scripts/package-linux` builds the `.deb` for x86-64-v2, so that it also runs on processors without AVX2; set `BLOOD_CPU=x86-64-v3` to build it for newer ones only.
+On x86-64, `scripts/package-linux` builds the `.deb` and the AppImage for x86-64-v2, so that it also runs on processors without AVX2; set `BLOOD_CPU=x86-64-v3` to build it for newer ones only.
 
 ### Try it offline
 

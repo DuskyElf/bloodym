@@ -1,0 +1,7 @@
+#!/bin/sh
+bin="$(dirname "$(readlink -f "$0")")/usr/lib/bloodym/bin"
+if [ "${1:-}" = --terminal ]; then
+  shift
+  exec "$bin/bloodym" "$@"
+fi
+exec "$bin/bloodym-gui" "$@"
