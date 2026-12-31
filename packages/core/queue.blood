@@ -92,15 +92,11 @@ priv fn Queue.behind(q: Queue, at: u64, tail: u64) -> u64 {
     if q.shuffle { q.items.len() - std.num.min(tail, q.items.len()) } else { at }
 }
 
-pub fn Queue.play_next(mut q: Queue, id: u32) { q.put_line(id, 0) }
-
-pub fn Queue.put_line(mut q: Queue, id: u32, line: u64) {
-    q.pass_tail()
-    let at = std.num.min(q.first_line() + line, q.order.len())
-    let item = if at == 0 { 0 } else { q.order[at - 1] + 1 }
-    let part = if at == q.first_line() { Part.Next } else { q.part_at(at - 1) }
+pub fn Queue.play_next(mut q: Queue, id: u32) {
+    let at = q.first_line()
+    let item = if q.current() is .None { at } else { q.order[q.cursor] + 1 }
     q.slip_in(id, at, item)
-    q.count_in(part)
+    q.count_in(.Next)
 }
 
 pub fn Queue.enqueue(mut q: Queue, id: u32) {
@@ -117,18 +113,6 @@ pub fn Queue.find_line(q: Queue, line: u64, id: u32) -> Option<u64> {
         if up[at] == id { return .Some(at) }
     }
     .None
-}
-
-priv fn apart(a: u64, b: u64) -> u64 { std.num.max(a, b) - std.num.min(a, b) }
-
-fn Queue.nearest(q: Queue, id: u32, at: u64) -> Option<u64> {
-    let best: Option<u64> = .None
-    for i in 0..q.order.len() {
-        if q.items[q.order[i]] != id { continue }
-        if best is .Some(b) && apart(b, at) <= apart(i, at) { continue }
-        best = .Some(i)
-    }
-    best
 }
 
 pub fn Queue.lines(q: Queue) -> u64 { q.order.len() - std.num.min(q.first_line(), q.order.len()) }

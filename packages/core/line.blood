@@ -1,7 +1,7 @@
 namespace core
 
 fn is_line_msg(msg: Msg) -> bool {
-    is_added_msg(msg) || is_line_place_msg(msg) || is_menu_msg(msg) || msg is .AddCard { .. }
+    is_added_msg(msg) || is_line_place_msg(msg) || is_menu_msg(msg)
 }
 
 priv fn is_added_msg(msg: Msg) -> bool {
@@ -20,19 +20,14 @@ fn on_line(mut s: State, move msg: Msg) {
 }
 
 priv fn add_selected(mut s: State, msg: Msg) {
-    let next = msg is .NextSelected
-    match s.selected_item() {
-        .Some(.Song(idx)) => if next { play_next(mut s, idx) } else { enqueue(mut s, idx) }
-        .Some(.Card(card)) => if card.has_songs() { add_card(mut s, card, next) }
-        .None => {}
-    }
+    let .Some(.Song(idx)) = s.selected_item() else { return }
+    if msg is .NextSelected { play_next(mut s, idx) } else { enqueue(mut s, idx) }
 }
 
 priv fn change_queue(mut s: State, move msg: Msg) {
     match move msg {
         .Enqueue(idx) => enqueue(mut s, idx)
         .PlayNext(idx) => play_next(mut s, idx)
-        .AddCard { card, next } => add_card(mut s, card, next)
         other => change_line(mut s, move other)
     }
 }

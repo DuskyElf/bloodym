@@ -293,16 +293,10 @@ priv fn escape(mut s: State, mut cmds: ui.Cmds<Msg>) {
 priv fn pick(mut s: State, at: u64) {
     let .Some(p) = std.mem.replace(mut s.core.palette, .None) else { return }
     s.menu_at = .None
-    if at < p.found.len() { obey(mut s, p.found[at].msg.clone()) }
-}
-
-priv fn obey(mut s: State, move msg: core.Msg) {
-    if msg is .PlayTrack(_) { leave_list(mut s) }
-    if msg is .OpenCard(card) {
-        s.menu_from = .None
-        return open_card(mut s, card.clone())
+    if at < p.found.len() {
+        if p.found[at].msg is .PlayTrack(_) { leave_list(mut s) }
+        tell_core(mut s, p.found[at].msg.clone())
     }
-    tell_core(mut s, move msg)
     s.ask = s.core.query.clone()
 }
 

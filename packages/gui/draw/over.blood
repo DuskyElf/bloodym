@@ -8,7 +8,7 @@ priv fn sign_table_of_hits() -> Vec<(str, str)> {
         ("Play", "play"), ("Pause", "pause"), ("Next track", "next"), ("Previous track", "prev"), ("Shuffle on", "shuffle"), ("Shuffle off", "shuffle"),
         ("Cycle repeat", "repeat"), ("Like current track", "hollow"), ("Now playing", "now"), ("Queue drawer", "queue"), ("Lyrics drawer", "lyrics"),
         ("Home", "home"), ("Liked Songs", "heart"), ("Toggle sidebar", "sidebar"), ("Mute / unmute", "mute"), ("Quit", "exit"),
-        ("Start radio", "radio"), ("Start radio from current track", "radio"), ("Go to artist", "person"), ("Go to album", "album"),
+        ("Start radio", "radio"), ("Start radio from current track", "radio"),
         ("Options for current track", "note"), ("Play next", "play-next"), ("Add to queue", "enqueue"), ("Move up", "up"), ("Move down", "down"), ("Remove from queue", "close"),
     ]
 }

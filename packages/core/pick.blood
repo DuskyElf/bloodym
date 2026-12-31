@@ -70,10 +70,9 @@ pub fn on_cards(mut s: State, move msg: Msg) {
 }
 
 priv fn on_mix_loaded(mut s: State, id: str, move tracks: Vec<Track>) {
+    if s.lib.mix.card.id != id { return }
     let ids: Vec<u32> = []
     for t in move tracks { ids.push(s.lib.intern(move t)) }
-    add_loaded(mut s, id, ids)
-    if s.lib.mix.card.id != id { return }
     s.lib.mix.tracks = move ids
     s.lib.mix.loading = false
     s.clamp_selection()
@@ -82,7 +81,6 @@ priv fn on_mix_loaded(mut s: State, id: str, move tracks: Vec<Track>) {
 priv fn on_mix_more(mut s: State, id: str, move tracks: Vec<Track>) {
     let ids: Vec<u32> = []
     for t in move tracks { ids.push(s.lib.intern(move t)) }
-    add_more(mut s, id, ids)
     if s.lib.mix.card.id == id { for idx in ids { s.lib.mix.tracks.push(idx) } }
     if s.queue_from != id { return }
     feed_queue(mut s, ids)

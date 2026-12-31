@@ -1381,22 +1381,21 @@ test "cards have their own menu on a shelf, in the library and on the page they 
     provide { std.sys.Host } {
         let b = Bench.open()
         defer b.close()
-        let playlist = "Start radio, Play next, Add to queue"
         let card = first_card(b.state)
         b.state.off = 420.0
         b.redraw()
         let (x, y) = b.middle(card_at(2, 0))
-        assert(b.menu_at(x, y) == "${card.title}, $playlist")
+        assert(b.menu_at(x, y) == "${card.title}, Start radio")
         let things = b.state.library_things()
         for i in 0..things.len() {
             let told = b.menu_at(120.0, b.state.side_top() + SIDE_ROW * (i.to_f32() + 0.5))
             if SIDE_ROW * (i.to_f32() + 1.0) > b.state.side_view() { break }
-            assert(if things[i].open is .Open(own) { told.starts_with("${own.title}, Start radio") } else { told.is_empty() })
+            assert(if things[i].open is .Open(own) { told == "${own.title}, Start radio" } else { told.is_empty() })
         }
         let (left, below) = b.middle(card_at(2, 0).child("t"))
         b.click(left, below)
         assert(b.state.core.page == .Mix)
-        assert(b.menu_at(500.0, 200.0) == "${card.title}, $playlist")
+        assert(b.menu_at(500.0, 200.0) == "${card.title}, Start radio")
         b.state.off = 30.0
         b.state.side_off = 30.0
         b.redraw()
@@ -1464,9 +1463,8 @@ test "a focused card opens its menu by keys and has the focus again after it" {
             let .Open(own) = things[i].open else { continue }
             let row = side_id().child("lists").index(i).child("in")
             assert(b.menu_by_key(row, keys[0].clone()) && b.state.core.palette is .Some(p) && p.about == own.title)
-            b.send(.Key { key: .Down })
             b.send(.Key { key: .Enter })
-            assert(b.state.core.palette is .None && b.state.core.adding.len() == 1 && b.scene.focused() == row)
+            assert(b.state.core.palette is .None && b.state.core.station.seed == own.id && b.scene.focused() == row)
             break
         }
         b.send(.Key { key: .PageDown })

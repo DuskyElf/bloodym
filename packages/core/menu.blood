@@ -20,34 +20,16 @@ priv fn State.name_of(s: State, item: Item) -> str {
 }
 
 priv fn open_menu(mut s: State, item: Item, line: Option<u64>) {
-    let found = s.deeds(item, line)
-    if found.is_empty() { return }
     s.search_editing = false
-    s.palette = .Some(Palette { about: s.name_of(item), found })
+    s.palette = .Some(Palette { about: s.name_of(item), found: s.deeds(item, line) })
 }
 
 priv fn State.deeds(s: State, item: Item, line: Option<u64>) -> Vec<Hit> {
     let out: Vec<Hit> = [Hit { label: "Start radio", keys: "R", msg: .StartRadio(item.clone()) }]
-    let more = match item {
-        .Card(card) => card_deeds(card)
-        .Song(song) => s.deeds_of_song(song, line)
-    }
+    let .Song(song) = item else { return out }
+    let more = if line is .Some(at) { s.line_deeds(song, at) } else { song_deeds(song) }
     for hit in more { out.push(hit.clone()) }
     out
-}
-
-priv fn State.deeds_of_song(s: State, song: u32, line: Option<u64>) -> Vec<Hit> {
-    let out = if line is .Some(at) { s.line_deeds(song, at) } else { song_deeds(song) }
-    for hit in s.ways_from(song) { out.push(hit.clone()) }
-    out
-}
-
-priv fn card_deeds(card: Card) -> Vec<Hit> {
-    if !card.has_songs() { return [] }
-    [
-        Hit { label: "Play next", keys: "A", msg: .AddCard { card: card.clone(), next: true } },
-        Hit { label: "Add to queue", keys: "a", msg: .AddCard { card: card.clone(), next: false } },
-    ]
 }
 
 priv fn song_deeds(song: u32) -> Vec<Hit> {
@@ -55,16 +37,6 @@ priv fn song_deeds(song: u32) -> Vec<Hit> {
         Hit { label: "Play next", keys: "A", msg: .PlayNext(song) },
         Hit { label: "Add to queue", keys: "a", msg: .Enqueue(song) },
     ]
-}
-
-priv fn State.leads_to(s: State, id: str) -> bool { !id.is_empty() && !(s.page == .Mix && s.lib.mix.card.id == id) }
-
-priv fn State.ways_from(s: State, song: u32) -> Vec<Hit> {
-    let out: Vec<Hit> = []
-    let .Some(t) = s.lib.tracks.get_view(song.to_u64()) else { return out }
-    if s.leads_to(t.artist_id) { out.push(Hit { label: "Go to artist", msg: .OpenCard(Card { id: t.artist_id.clone(), title: t.artist.clone() }) }) }
-    if s.leads_to(t.album_id) { out.push(Hit { label: "Go to album", msg: .OpenCard(Card { id: t.album_id.clone(), title: t.album.clone(), by: t.artist.clone(), cover_url: t.cover_url.clone() }) }) }
-    out
 }
 
 priv fn State.line_deeds(s: State, song: u32, at: u64) -> Vec<Hit> {

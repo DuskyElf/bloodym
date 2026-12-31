@@ -6,7 +6,6 @@ pub enum Ask {
     Search { query: str },
     FetchNext { video_id: str, radio: bool = false },
     FetchStation { seed: str, next: str },
-    LoadMix { id: str },
     FetchLyrics { video_id: str },
     ResolveAndPlay { track_idx: u32, video_id: str },
     Prefetch { video_id: str },
@@ -77,7 +76,6 @@ pub struct State {
     pub queue: Queue = Queue {}
     pub queue_from: str = ""
     pub station: Station = Station {}
-    pub adding: Vec<Adding> = []
     pub play: PlayState = PlayState {}
     pub page: Page = .Home
     pub drawer: Drawer = .Queue
@@ -112,18 +110,12 @@ pub struct State {
     pub orders: Vec<Order> = []
 }
 
-priv fn Track.learn_links(mut known: Track, seen: Track) {
-    if known.artist_id.is_empty() { known.artist_id = seen.artist_id.clone() }
-    if known.album_id.is_empty() { known.album_id = seen.album_id.clone() }
-}
-
 priv fn Track.learn(mut known: Track, seen: Track) -> bool {
     let before = known.clone()
     if known.artist.is_empty() { known.artist = seen.artist.clone() }
     if known.album.is_empty() { known.album = seen.album.clone() }
     if known.cover_url.is_empty() { known.cover_url = seen.cover_url.clone() }
     if known.duration_ms == 0 { known.duration_ms = seen.duration_ms }
-    known.learn_links(seen)
     known != before
 }
 

@@ -43,6 +43,11 @@ priv fn State.radio_item(s: State, msg: Msg) -> Option<Item> {
     .Some(.Song(idx))
 }
 
+fn leave_queue(mut s: State) {
+    s.queue_from = ""
+    s.station = Station {}
+}
+
 priv fn State.awaits(s: State, seed: str) -> bool { s.station.asked && s.station.seed == seed }
 
 fn start_radio(mut s: State, move item: Item) {

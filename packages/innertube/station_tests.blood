@@ -12,7 +12,6 @@ test "a radio opens with its song, and its next page is asked for by the token o
             http.ClientStubCtrl.on_post("/youtubei/v1/next", 200, first)
             let page = fetch_station(Account {}, "RDAMVMradio01", "")?
             assert page.tracks.len() == 8 && page.tracks[0].id == "radio01" && page.next == "sample-more"
-            assert page.tracks[1].artist_id == "UCsample01" && page.tracks[1].album_id == "MPREb_sample01"
             let sent = bodies()
             assert sent.len() == 1 && sent[0].contains("RDAMVMradio01") && sent[0].contains("\"videoId\":\"radio01\"")
         }

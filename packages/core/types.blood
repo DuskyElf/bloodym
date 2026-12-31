@@ -78,8 +78,6 @@ pub struct Track {
     pub album: str = ""
     pub duration_ms: u64 = 0
     pub cover_url: str = ""
-    pub artist_id: str = ""
-    pub album_id: str = ""
 }
 
 @derive(Eq)

@@ -1,5 +1,17 @@
 namespace core
 
+priv fn ahead(s: State) -> Vec<str> { [s.lib.tracks[i.to_u64()].id.clone() for i in s.queue.upcoming(99)] }
+
+priv fn hearing(names: [str]) -> State {
+    let s = State {}
+    let ids = [s.lib.intern(Track { id: id.clone(), title: id.clone() }) for id in names]
+    on(mut s, .PlayListAt { tracks: ids, at: 0 })
+    on(mut s, .StreamResolved { track_idx: 0, video_id: names[0].clone(), info: StreamInfo { url: "u" } })
+    on(mut s, .AudioTick { take: s.play.take, status: .Playing, pos_ms: 9_000, dur_ms: 90_000 })
+    s.asks = []
+    s
+}
+
 priv fn stations(s: State) -> Vec<str> {
     let out: Vec<str> = []
     for ask in s.asks { if ask is .FetchStation { seed, next } { out.push("$seed/$next") } }

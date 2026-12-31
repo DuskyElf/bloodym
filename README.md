@@ -133,7 +133,7 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `⌘[` / `⌘]` | Back / forward |
 | `I` | Now Playing page |
 | `Q` / `L` | Queue / lyrics drawer |
-| Right click, `O` or `Shift F10` | Options for a song, artist, album or playlist: start a radio, play it next, add it to the queue, go to the artist or album. The keys take the row picked with the arrows or the card focused with `Tab` |
+| Right click, `O` or `Shift F10` | Options for a song: start a radio, play it next, add it to the queue. An artist, album or playlist offers its radio. The keys take the row picked with the arrows or the card focused with `Tab` |
 | `Page Up` / `Page Down` | Scroll the page |
 | `Shift R` | Start a radio from the picked song, or from the one that plays |
 | `Alt ↑` / `Alt ↓` / `Delete` | Move or remove the focused song of the queue, which can also be dragged |
@@ -153,9 +153,9 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `+` / `-` / `m` | Volume ±5% / mute |
 | `s` / `r` | Shuffle / repeat |
 | `f` / `F` | Like current / selected track |
-| `a` / `A` | Add the selected track, album or playlist to the end of the queue / play it next |
+| `a` / `A` | Add selected track to the end of the queue / play it next |
 | `R` | Start a radio from the selected track, artist, album or playlist |
-| `o` | The same and more as a menu |
+| `o` | Options for the selected track, artist, album or playlist |
 | `Tab` | Step into the queue and back: `J` / `K` move the song, `A` plays it next, `x` removes it |
 | `1` / `3` | Home / Liked |
 | `P` / `Q` / `L` | Now Playing / Queue / Lyrics drawer |

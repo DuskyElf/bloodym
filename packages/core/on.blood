@@ -24,7 +24,6 @@ pub enum Msg {
     RadioNow,
     StationLoaded { seed: str, tracks: Vec<Track>, next: str },
     StationFailed { seed: str, detail: str },
-    AddCard { card: Card, next: bool },
     MenuSelected,
     MenuNow,
     TogglePlay,
