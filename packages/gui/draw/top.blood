@@ -3,7 +3,7 @@ namespace gui
 fn State.ask_w(s: State) -> f32 { std.f32.min(s.main_w() - 288.0, 540.0) }
 
 priv fn draw_ask_tail(mut v: ui.View<Msg>, look: Covers, s: State) {
-    if !s.ask.is_empty() {
+    if !s.ask.value.is_empty() {
         icon(mut v, look, "x", "close", "Clear", Glyph { box: 28.0, size: 14.0, rgb: FAINT }, .ClearAsk)
         return
     }
@@ -11,14 +11,56 @@ priv fn draw_ask_tail(mut v: ui.View<Msg>, look: Covers, s: State) {
     v.spacer("e", px(8.0), px(1.0))
 }
 
+priv struct WordEnd {
+    x: f32
+    at: u64
+}
+
+priv fn word_ends(mut v: ui.View<Msg>, text: str, font: ui.Font, most: f32) -> Vec<WordEnd> {
+    let ends: Vec<WordEnd> = []
+    let at: u64 = 0
+    while at < text.len {
+        let (_, to) = ui.edit_run(text, 0, text.len, at)
+        let x = v.measure_text(text[0..to], font)
+        if x > most { return [] }
+        ends.push(WordEnd { x, at: to })
+        at = to
+    }
+    ends
+}
+
+priv fn word_under(ends: Vec<WordEnd>, x: f32, room: f32) -> ui.Reply<Msg> {
+    if ends.is_empty() || ends[ends.len() - 1].x > room { return .Pass }
+    let i: u64 = 0
+    while i + 1 < ends.len() && x >= ends[i].x { i += 1 }
+    .Send(.AskSelect { from: if i == 0 { 0 } else { ends[i - 1].at }, to: ends[i].at })
+}
+
+priv fn ask_press(e: ui.InputEvent, ends: Vec<WordEnd>, len: u64, pad: f32) -> ui.Reply<Msg> {
+    let .Down { button: .Left, clicks } = e.kind else { return .Pass }
+    match clicks % 3 {
+        0 => .Send(.AskSelect { from: 0, to: len })
+        1 => .Pass
+        _ => word_under(ends, e.x - pad, e.rect.w - 2.0 * pad)
+    }
+}
+
+priv fn draw_ask_field(mut v: ui.View<Msg>, s: State, over: bool) {
+    let st = suited(s.ask.value, field_style(15.5, 34.0, MEDIUM))
+    let ends = if over { word_ends(mut v, s.ask.value, st.font, s.ask_w()) } else { [] }
+    v.text_field("q", "Search", s.ask, ui.FieldSpec { h: px(34.0), style: v.style(st) }) { move c => .AskField(move c) }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e => ask_press(e, ends, s.ask.value.len, st.pad.left) }
+}
+
 priv fn draw_ask(mut v: ui.View<Msg>, look: Covers, s: State) {
     let here = s.core.page == .Search
-    let rim: f32 = if here { 0.26 } else if hot(mut v, "ask") { 0.16 } else { 0.05 }
+    let over = hot(mut v, "ask")
+    let rim: f32 = if here { 0.26 } else if over { 0.16 } else { 0.05 }
     let st = ui.Style { corners: .Capsule, bg: .Some(ink_a(0x000000, 0.42)), border_w: 1.0, border: .Some(white(rim)) }
     v.stack("ask", ui.Box { w: px(s.ask_w()), h: px(38.0) }) { v =>
         v.row("field", ui.Box { h: .Fill, gap: 4.0, align: .Center, pad: pad(14.0, 0.0, 6.0, 0.0), style: v.style(st) }) { v =>
             if s.core.searching { spinner(mut v, "i", 20.0, BLOOD) } else { sign(mut v, look, "i", "search", 20.0, 18.0, DIM) }
-            v.field("q", "Search", s.ask, ui.FieldSpec { h: px(34.0), style: v.style(suited(s.ask, field_style(15.5, 34.0, MEDIUM))) }) { move t => .Ask(t) }
+            draw_ask_field(mut v, s, over)
             v.on_key(.Enter, ui.Mods {}, .AskNow)
             v.on_key(.Escape, ui.Mods {}, .Escape)
             draw_ask_tail(mut v, look, s)

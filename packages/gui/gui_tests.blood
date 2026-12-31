@@ -86,12 +86,83 @@ test "the search field takes the keyboard and asks once the typing rests" {
         defer b.close()
         b.chord('l')
         b.send(.Commit { text: "moon" })
-        assert(b.state.ask == "moon")
+        assert(b.state.ask.value == "moon")
         assert(b.state.core.page == .Search)
         assert(!b.state.core.searching)
         b.send(.Key { key: .Enter })
         assert(b.state.core.searching)
         assert(b.state.core.query == "moon")
+    }
+}
+
+priv fn Bench.click_ask(mut b: Bench, along: f32, times: u64) {
+    let .Some(r) = b.scene.rect_of(ask_field()) else { return assert(false) }
+    let (x, y) = (r.x + along, r.y + r.h * 0.5)
+    b.send(.Move { x, y })
+    for _ in 0..times {
+        b.send(.Down { x, y })
+        b.send(.Up { x, y })
+    }
+}
+
+priv fn Bench.erased(text: str, along: f32, times: u64) -> str needs { std.sys.Fs } {
+    let b = Bench.open()
+    defer b.close()
+    b.chord('l')
+    b.send(.Commit { text: text.clone() })
+    b.click_ask(along, times)
+    b.send(.Key { key: .Backspace })
+    b.state.ask.value.clone()
+}
+
+test "a double click in the search field takes the word and a triple click takes it all" {
+    provide { std.sys.Host } {
+        assert(Bench.erased("velvet harbor", 26.0, 1) == "vlvet harbor")
+        assert(Bench.erased("velvet harbor", 26.0, 2) == " harbor")
+        assert(Bench.erased("velvet harbor", 26.0, 3) == "")
+        assert(Bench.erased("velvet harbor", 26.0, 4) == "vlvet harbor")
+        assert(Bench.erased("velvet harbor", 400.0, 2) == "velvet ")
+        assert(Bench.erased("नमस्ते दुनिया", 10.0, 2) == " दुनिया")
+    }
+}
+
+test "a word is taken again after a click elsewhere in the search field" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.chord('l')
+        b.send(.Commit { text: "velvet harbor" })
+        b.click_ask(26.0, 2)
+        b.click_ask(80.0, 1)
+        b.click_ask(26.0, 2)
+        b.send(.Key { key: .Backspace })
+        assert(b.state.ask.value == " harbor")
+    }
+}
+
+test "a double click leaves a query longer than the search field to the field itself" {
+    provide { std.sys.Host } {
+        for long in ["harbor ".repeat(8), "harbor ".repeat(24)] {
+            assert(Bench.erased(long, 26.0, 2).len == long.len - 1)
+            assert(Bench.erased(long, 26.0, 3) == "")
+        }
+    }
+}
+
+test "selecting in the search field does not search again or leave the page" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.chord('l')
+        b.send(.Commit { text: "velvet harbor" })
+        on(mut b.state, .Go(.Liked), mut ui.Cmds.new<Msg>())
+        b.redraw()
+        let rev = b.state.ask_rev
+        b.click_ask(26.0, 3)
+        assert(b.state.ask.selected() == "velvet harbor")
+        on(mut b.state, .AskField(ui.FieldChange { operation: .Select, selection: ui.TextField {}.selection }), mut ui.Cmds.new<Msg>())
+        assert(b.state.ask.selected() == "")
+        assert(b.state.core.page == .Liked && b.state.ask_rev == rev)
     }
 }
 
@@ -113,10 +184,10 @@ test "a restored home song resumes even when its duration arrives with the strea
 test "a failed search clears old results and can be retried" {
     let s = State {}
     let cmds = ui.Cmds.new<Msg>()
-    on(mut s, .Ask("a"), mut cmds)
+    type_ask(mut s, "a", mut cmds)
     on(mut s, .AskNow, mut cmds)
     hear(mut s, .SearchLoaded { query: "a", tracks: [core.Track { id: "song" }] })
-    on(mut s, .Ask("b"), mut cmds)
+    type_ask(mut s, "b", mut cmds)
     on(mut s, .AskNow, mut cmds)
     hear(mut s, .SearchFailed("b"))
     assert !s.core.searching && s.rows().is_empty()
@@ -128,7 +199,7 @@ test "a failed search clears old results and can be retried" {
 test "a pending search cannot undo navigation" {
     let s = State {}
     let cmds = ui.Cmds.new<Msg>()
-    on(mut s, .Ask("moon"), mut cmds)
+    type_ask(mut s, "moon", mut cmds)
     let rev = s.ask_rev
     on(mut s, .Go(.Liked), mut cmds)
     on(mut s, .AskSettled(rev), mut cmds)
@@ -212,7 +283,7 @@ test "a playlist asked to play still plays when a search is asked before it load
     on(mut s, .Press { spot: "a", play: .Card(core.Card { id: "OLD" }) }, mut cmds)
     on(mut s, .Press { spot: "b", play: .Card(core.Card { id: "PL1" }) }, mut cmds)
     for text in ["mo", "moon"] {
-        on(mut s, .Ask(text.clone()), mut cmds)
+        type_ask(mut s, text, mut cmds)
         on(mut s, .AskNow, mut cmds)
     }
     hear(mut s, .MixLoaded { id: "OLD", tracks: [core.Track { id: "old" }] })
@@ -1065,9 +1136,14 @@ test "a prepared song that starts to sound is told at once and shown as news" {
     assert(!is_quiet_tick(s, .AudioTick { take: 1, status: .Playing, pos_ms: 0, dur_ms: 0 }))
 }
 
+priv fn type_ask(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
+    s.ask.select_all()
+    on(mut s, .AskField(ui.FieldChange { operation: .Paste, selection: s.ask.selection, text: text.clone() }), mut cmds)
+}
+
 priv fn ask_for(mut s: State, query: str) {
     let cmds = ui.Cmds.new<Msg>()
-    on(mut s, .Ask(query.clone()), mut cmds)
+    type_ask(mut s, query, mut cmds)
     on(mut s, .AskNow, mut cmds)
 }
 
