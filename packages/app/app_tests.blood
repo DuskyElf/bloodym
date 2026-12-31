@@ -81,6 +81,7 @@ test "a song is put next from its options and the queue is reordered by keys" {
         let options = screen(s)
         assert options.contains("Play next") && options.contains("Add to queue") && !options.contains("Cycle repeat")
         press(mut s, 'z', 0)
+        press(mut s, terminal.KEY_DOWN, 0)
         press(mut s, terminal.KEY_ENTER, 0)
         assert s.palette is .None && s.selected == 2 && s.queue.peek() == .Some(2u32)
         press(mut s, terminal.KEY_TAB, 0)
@@ -92,6 +93,8 @@ test "a song is put next from its options and the queue is reordered by keys" {
         press(mut s, terminal.KEY_ESCAPE, 0)
         press(mut s, 'a', 0)
         assert s.line_at() is .None && s.queue.upcoming(9)[was.len()] == 2u32
+        press(mut s, 'R', terminal.MOD_SHIFT)
+        assert s.queue.current() == .Some(2u32) && s.queue.lines() == 0 && s.station.seed == core.song_station(s.lib.tracks[2].id)
     }
 }
 
@@ -99,7 +102,7 @@ test "full headless replay exercises innertube, core, tui, and ffmpeg" {
     provide { std.sys.Host, audio.Native } {
         let rep = run_replay("fixtures")
         assert rep.tracks_loaded >= 6
-        assert rep.search_hits == 6
+        assert rep.search_hits == 6 && rep.queue_upcoming == 8
         assert rep.lyrics_len > 100
         assert rep.rendered_bytes > 500
         assert rep.frames_decoded >= 4800
@@ -173,4 +176,28 @@ test "the terminal app names what it could not read and still ends its searches 
             assert heard[at] is .NetworkError { detail } && detail.contains(part)
         }
     }
+}
+
+test "modified backspace removes trailing space and one word" {
+    assert backspace("clair de lune", terminal.MOD_CTRL) == "clair de "
+    assert backspace("za  żółć  ", terminal.MOD_ALT) == "za  "
+    assert backspace("   ", terminal.MOD_CTRL) == ""
+    assert backspace("", terminal.MOD_ALT) == ""
+    assert backspace("cafe\u{301}", 0) == "caf"
+}
+
+test "modified backspace deletes a word in the search box and in the palette" {
+    let s = core.State {}
+    core.on(mut s, .OpenSearch)
+    for mods in [terminal.MOD_CTRL, terminal.MOD_ALT] {
+        s.query = "clair de lune"
+        press(mut s, terminal.KEY_BACKSPACE, mods)
+        assert s.query == "clair de "
+    }
+    press(mut s, terminal.KEY_BACKSPACE, 0)
+    assert s.query == "clair de"
+    core.on(mut s, .OpenPalette)
+    core.on(mut s, .PaletteInput("paper lanterns"))
+    press(mut s, terminal.KEY_BACKSPACE, terminal.MOD_CTRL)
+    assert s.palette is .Some(p) && p.text == "paper "
 }

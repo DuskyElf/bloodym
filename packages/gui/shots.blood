@@ -75,7 +75,7 @@ priv fn menu_scene(mut s: State) {
     s.core.page = .Playlist { idx: 0 }
     s.core.drawer = .Queue
     s.back = [.Page(.Home)]
-    on(mut s, .Menu { aim: Aim { song: s.rows()[1] }, x: 520.0, y: s.page(1).top_of_row(1) + 24.0 }, mut ui.Cmds.new<Msg>())
+    on(mut s, .Menu { aim: Aim { item: .Song(s.rows()[1]) }, x: 520.0, y: s.page(1).top_of_row(1) + 24.0 }, mut ui.Cmds.new<Msg>())
 }
 
 priv fn account_scene(mut s: State, dir: str) needs { std.sys.Fs } {

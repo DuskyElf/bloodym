@@ -2,22 +2,34 @@ namespace core
 
 fn on_menu(mut s: State, move msg: Msg) {
     match move msg {
-        .OpenMenu { song, line } => open_menu(mut s, song, line)
-        .MenuSelected => menu_selected(mut s)
-        _ => if s.play.track is .Some(idx) { open_menu(mut s, idx, .None) }
+        .OpenMenu { item, line } => open_menu(mut s, item, line)
+        .MenuSelected => if s.aimed_item() is .Some(item) { open_menu(mut s, item, s.line_at()) }
+        _ => if s.play.track is .Some(idx) { open_menu(mut s, .Song(idx), .None) }
     }
 }
 
-priv fn menu_selected(mut s: State) {
-    if s.line_song() is .Some((at, song)) { return open_menu(mut s, song, .Some(at)) }
-    if s.selected_item() is .Some(.Song(idx)) { open_menu(mut s, idx, .None) }
+fn State.aimed_item(s: State) -> Option<Item> {
+    if s.line_song() is .Some((_, song)) { .Some(.Song(song)) } else { s.selected_item() }
 }
 
-priv fn open_menu(mut s: State, song: u32, line: Option<u64>) {
-    let .Some(t) = s.lib.tracks.get_view(song.to_u64()) else { return }
-    let found = if line is .Some(at) { s.line_deeds(song, at) } else { song_deeds(song) }
+priv fn State.name_of(s: State, item: Item) -> str {
+    match item {
+        .Card(card) => card.title.clone()
+        .Song(idx) => if s.lib.tracks.get_view(idx.to_u64()) is .Some(t) { t.title.clone() } else { "" }
+    }
+}
+
+priv fn open_menu(mut s: State, item: Item, line: Option<u64>) {
     s.search_editing = false
-    s.palette = .Some(Palette { about: t.title.clone(), found })
+    s.palette = .Some(Palette { about: s.name_of(item), found: s.deeds(item, line) })
+}
+
+priv fn State.deeds(s: State, item: Item, line: Option<u64>) -> Vec<Hit> {
+    let out: Vec<Hit> = [Hit { label: "Start radio", keys: "R", msg: .StartRadio(item.clone()) }]
+    let .Song(song) = item else { return out }
+    let more = if line is .Some(at) { s.line_deeds(song, at) } else { song_deeds(song) }
+    for hit in more { out.push(hit.clone()) }
+    out
 }
 
 priv fn song_deeds(song: u32) -> Vec<Hit> {

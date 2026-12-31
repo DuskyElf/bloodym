@@ -51,6 +51,7 @@ priv fn draw_blocks(mut v: ui.View<Msg>, look: Covers, s: State) {
         for b in sp.first..sp.end {
             if b == 0 {
                 v.col("head", fill_v(page.hero)) { v => draw_head(mut v, look, s, rows) }
+                bind_mix(mut v, s)
             } else if b >= 2 && b < 2 + rows.len() {
                 draw_song(mut v, look, s, rows, b - 2)
             } else {
@@ -59,6 +60,10 @@ priv fn draw_blocks(mut v: ui.View<Msg>, look: Covers, s: State) {
         }
     }
     rolls(mut v) { dy => .Scroll(dy) }
+}
+
+priv fn bind_mix(mut v: ui.View<Msg>, s: State) {
+    if s.core.page == .Mix { song_rolls(mut v, Aim { item: .Card(s.core.lib.mix.card.clone()) }) { dy => .Scroll(dy) } }
 }
 
 priv fn draw_other(mut v: ui.View<Msg>, look: Covers, s: State, page: Page, b: u64) {
@@ -162,7 +167,7 @@ priv fn draw_deeds(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>) 
 
 priv fn draw_start(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>, size: f32) {
     let mine = s.from == s.page_key()
-    let play = if mine { Play.Toggle } else { Play.From { key: s.page_key(), tracks: rows.clone(), at: 0 } }
+    let play = if mine { Play.Toggle } else { Play.All { key: s.page_key(), tracks: rows.clone() } }
     round_play(mut v, look, "play", size, s.button("hero", mine), .Press { spot: "hero", play })
     let on = s.core.queue.shuffle
     switch(mut v, look, "mix", "shuffle", if on { "Shuffle is on" } else { "Shuffle" }, on, .Core(.ToggleShuffle))

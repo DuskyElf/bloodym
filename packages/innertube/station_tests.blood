@@ -1,0 +1,53 @@
+namespace innertube
+
+priv fn bodies() -> Vec<str> needs { http.ClientStubCtrl } {
+    [if r.body is .Json { data } { data.clone() } else { "" } for r in http.ClientStubCtrl.requests()]
+}
+
+test "a radio opens with its song, and its next page is asked for by the token of the first" {
+    provide { std.sys.Host } {
+        let first = std.sys.Fs.read_text("fixtures/radio.json")?
+        let more = std.sys.Fs.read_text("fixtures/radio_more.json")?
+        provide { http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_post("/youtubei/v1/next", 200, first)
+            let page = fetch_station(Account {}, "RDAMVMradio01", "")?
+            assert page.tracks.len() == 8 && page.tracks[0].id == "radio01" && page.next == "sample-more"
+            let sent = bodies()
+            assert sent.len() == 1 && sent[0].contains("RDAMVMradio01") && sent[0].contains("\"videoId\":\"radio01\"")
+        }
+        provide { http.Client.Stub(.empty()) } {
+            http.ClientStubCtrl.on_post("/youtubei/v1/next", 200, more)
+            let page = fetch_station(Account {}, "RDAMVMradio01", "sample-more")?
+            assert page.tracks.len() == 4 && page.next == "sample-last"
+            let sent = bodies()
+            assert sent.len() == 1 && sent[0].contains("sample-more") && !sent[0].contains("RDAMVM")
+        }
+    }
+}
+
+test "the radio of an artist is the one its page offers, and a page without one says so" {
+    provide { std.sys.Host } {
+        let radio = std.sys.Fs.read_text("fixtures/radio.json")?
+        let artist = std.sys.Fs.read_text("fixtures/synthetic/artist_radio.json")?
+        for (page, wanted) in [(artist, "RDEMsample"), ("{}", "")] {
+            provide { http.Client.Stub(.empty()) } {
+                http.ClientStubCtrl.on_post("/youtubei/v1/browse", 200, page)
+                http.ClientStubCtrl.on_post("/youtubei/v1/next", 200, radio)
+                let found = try fetch_station(Account {}, "UC1", "")
+                let sent = bodies()
+                if wanted.is_empty() {
+                    assert found is .Err(_) && sent.len() == 1
+                } else {
+                    assert found is .Ok(_) && sent.len() == 2 && sent[1].contains(wanted)
+                }
+            }
+        }
+    }
+}
+
+test "every other list has its radio under its own name, and a radio is its own" {
+    assert station_of_list("PL1") == "RDAMPLPL1" && station_of_list("OLAK5uy_1") == "RDAMPLOLAK5uy_1"
+    assert station_of_list("RDCLAK5uy_1") == "RDAMPLRDCLAK5uy_1" && station_of_list("RDAMPLPL1") == "RDAMPLPL1"
+    assert station_of_list("RDEM1") == "RDEM1"
+    assert parse_station(std.bytes.of_str("{}").view_of()) is .None
+}

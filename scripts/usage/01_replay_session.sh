@@ -13,13 +13,13 @@ python3 - "$json" <<'PY'
 import json, sys
 
 d = json.loads(sys.argv[1])
-assert d["tracks_loaded"] == 6, d
+assert d["tracks_loaded"] == 14, d
 assert d["search_hits"] == 6, d
-assert d["queue_upcoming"] == 5, d
+assert d["queue_upcoming"] == 8, d
 assert d["palette_hits"] >= 1, d
 assert d["lyrics_len"] == 2182, d
 assert d["rendered_bytes"] > 1000, d
 assert d["frames_decoded"] == 4800, d
 assert d["stream_is_opus"] is True, d
-print("checked replay: search, queue, lyrics, opus stream, tui render, ffmpeg decode")
+print("checked replay: search, radio, queue, lyrics, opus stream, tui render, ffmpeg decode")
 PY

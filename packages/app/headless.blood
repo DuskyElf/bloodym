@@ -66,6 +66,12 @@ priv fn drive_stub_session(mut s: core.State) -> bool needs { http.Client } {
     false
 }
 
+priv fn hear_radio(mut s: core.State, dir: str) needs { std.sys.Fs } {
+    let .Some(raw) = (try std.sys.Fs.read("$dir/radio.json")).ok() else { return }
+    let page = innertube.parse_station(raw.view_of()) ?? innertube.StationPage {}
+    core.on(mut s, .StationLoaded { seed: core.song_station(s.now_id()), tracks: page.tracks, next: page.next })
+}
+
 priv fn render_once(s: core.State) -> u64 {
     let app = tui.TestApp.new<core.Msg>(120, 36)
     let _ = app.draw { mut v => draw_app(s, mut v) }
@@ -74,6 +80,7 @@ priv fn render_once(s: core.State) -> u64 {
 
 pub fn run_replay(dir: str) -> ReplayReport needs { std.sys.Fs, audio.Native } {
     let (s, is_opus) = load_fixture_state(dir)
+    hear_radio(mut s, dir)
     core.on(mut s, .AudioTick { take: s.play.take, status: .Playing, pos_ms: 90_000, dur_ms: 430_000 })
     let bytes = render_once(s)
     core.on(mut s, .OpenPalette)

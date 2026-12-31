@@ -45,6 +45,7 @@ priv fn base_commands(s: State) -> Vec<Hit> {
         Hit { label: shuf_lbl, keys: "s", msg: .ToggleShuffle },
         Hit { label: "Cycle repeat", keys: "r", msg: .CycleRepeat },
         Hit { label: "Like current track", keys: "f", msg: .ToggleLikeNow },
+        Hit { label: "Start radio from current track", msg: .RadioNow },
         Hit { label: "Options for current track", msg: .MenuNow },
         Hit { label: "Now playing", keys: "P", msg: .ToggleDrawer(.Now) },
         Hit { label: "Queue drawer", keys: "Q", msg: .ToggleDrawer(.Queue) },
