@@ -192,11 +192,15 @@ fn float(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, body: (m
 }
 
 fn rolls(mut v: ui.View<Msg>, send: f32 -> Msg) {
-    v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(send(dy)) } else { menu_press(e) ?? .Pass } }
+    v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(send(dy)) } else { .Pass } }
 }
 
-fn menu_press(e: ui.InputEvent) -> Option<ui.Reply<Msg>> {
-    if e.kind is .Down { button: .Right, .. } { .Some(.Send(.Menu { x: e.rect.x + e.x, y: e.rect.y + e.y })) } else { .None }
+fn song_rolls(mut v: ui.View<Msg>, aim: Aim, send: f32 -> Msg) {
+    v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(send(dy)) } else { menu_press(e, aim) } }
+}
+
+fn menu_press(e: ui.InputEvent, aim: Aim) -> ui.Reply<Msg> {
+    if e.kind is .Down { button: .Right, .. } { .Send(.Menu { aim, x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
 }
 
 fn field_style(size: f32, h: f32, face: u8) -> ui.Style {

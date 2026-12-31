@@ -67,4 +67,5 @@ fn draw_song(mut v: ui.View<Msg>, look: Covers, s: State, rows: Vec<u32>, i: u64
             draw_tail(mut v, look, s, idx, t, over)
         }
     }
+    song_rolls(mut v, Aim { song: idx }) { dy => .Scroll(dy) }
 }

@@ -1190,17 +1190,32 @@ test "a lookup that fails late says nothing over a newer search or a loading hom
 }
 
 priv fn Bench.ask_menu(mut b: Bench, x: f32, y: f32) {
-    let press = menu_press(ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: x - 10.0, y: y - 20.0, rect: ui.Rect { x: 10.0, y: 20.0, w: 900.0, h: 700.0 }, mods: ui.Mods {}, time_ns: 0 })
-    let .Some(.Send(msg)) = press else { return assert(false) }
-    assert(msg == .Menu { x, y })
-    on(mut b.state, msg, mut ui.Cmds.new<Msg>())
+    let meta = ui.engine.InputMeta { button: ui.Button.Right, time_ns: 1u64 }
+    let (drv, pump0) = ui.engine.InputDriver.begin_input_with_meta(mut b.scene, .Down { x, y }, 1u64, meta)
+    let pump = pump0
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                draw(mut b.scene.draft, b.look, b.state)
+                pump = drv.after_draw(mut b.scene)
+            }
+            .On { msg } => {
+                on(mut b.state, move msg, mut ui.Cmds.new<Msg>())
+                pump = .Draw
+            }
+        }
+    }
     b.redraw()
 }
 
-priv fn Bench.title_under(b: Bench, id: ui.Id) -> str {
+priv fn Bench.title_under(mut b: Bench, id: ui.Id) -> str {
     let (x, y) = b.middle(id)
-    let .Some(aim) = b.state.aim_at(x, y) else { return "" }
-    if b.state.track(aim.song) is .Some(t) { t.title.clone() } else { "" }
+    b.ask_menu(x, y)
+    let about = if b.state.core.palette is .Some(p) { p.about.clone() } else { "" }
+    b.state.core.palette = .None
+    b.redraw()
+    about
 }
 
 priv fn panel_line(i: u64) -> ui.Id { ui.key("window").child("all").child("up").child("right").child("rows").index(i) }
@@ -1227,11 +1242,13 @@ test "the song under the pointer is found on every page that shows songs" {
         for i in 0u64..4 { assert(b.title_under(list.child("song").index(i)) == title_of(b.state, rows[i])) }
         let up = b.state.core.queue.upcoming(9)
         for i in 0..up.len() {
-            let (x, y) = b.middle(panel_line(i))
-            assert(b.state.aim_at(x, y) == .Some(Aim { song: up[i], line: .Some(i) }))
+            assert(b.title_under(panel_line(i)) == title_of(b.state, up[i]))
         }
-        assert(b.state.aim_at(100.0, 780.0) == .Some(Aim { song: b.state.core.queue.current() ?? 99 }))
-        assert(b.state.aim_at(1240.0, 780.0) is .None && b.state.aim_at(120.0, 60.0) is .None)
+        b.state.off = 40.0
+        b.redraw()
+        let (x, y) = b.middle(list.child("song").index(1))
+        b.send(.Wheel { x, y, dy: -20.0 })
+        assert(b.state.off == 20.0)
     }
 }
 
@@ -1243,6 +1260,8 @@ test "the menu stays inside the window, is walked by keys and does what was pick
         let rows = b.state.rows()
         let (take, status) = (b.state.core.play.take, b.state.core.play.status)
         for (x, y) in [(300.0f32, 430.0f32), (1270.0, 700.0)] {
+            b.state.core.palette = .None
+            b.redraw()
             b.ask_menu(x, y)
             let .Some(r) = b.scene.rect_of(ui.key("window").child("menu").child("panel")) else { return assert(false) }
             assert(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= b.state.w && r.y + r.h <= b.state.h)

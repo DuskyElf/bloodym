@@ -68,7 +68,7 @@ priv fn draw_other(mut v: ui.View<Msg>, look: Covers, s: State, page: Page, b: u
     }
     let k = b - 2 - page.rows
     if k < page.racks.len() {
-        v.col_at("rack", k, ui.Box { h: px(page.racks[k]), pad: ui.Insets.xy(MARGIN, 0.0) }) { v => draw_rack(mut v, look, s, s.rack_index(k)) }
+        v.col_at("rack", k, ui.Box { h: px(page.racks[k]), pad: ui.Insets.xy(MARGIN, 0.0) }) { v => draw_rack(mut v, look, s, if s.core.page == .Search { k + 1 } else { k }) }
     } else {
         v.spacer("end", .Fill, px(page.end))
     }

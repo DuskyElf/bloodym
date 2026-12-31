@@ -54,7 +54,7 @@ priv fn draw_glow(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-fn State.bar_sides(s: State) -> (f32, f32) {
+priv fn State.bar_sides(s: State) -> (f32, f32) {
     if s.slim() { return (std.f32.max(s.w - 302.0, 120.0), 142.0) }
     let side = (s.w - if s.w < 1200.0 { 250.0 } else { 330.0 }) * 0.5
     (side, side)
@@ -74,7 +74,6 @@ fn draw_bar(mut v: ui.View<Msg>, look: Covers, s: State) {
         draw_glow(mut v, s)
         draw_vein(mut v, s)
     }
-    v.on_input { move e => menu_press(e) ?? .Pass }
 }
 
 priv fn draw_bar_cover(mut v: ui.View<Msg>, look: Covers, s: State, t: core.Track) {
@@ -109,6 +108,7 @@ priv fn draw_playing(mut v: ui.View<Msg>, look: Covers, s: State, side: f32) {
         }
         heart(mut v, look, "like", s.liked_now(), 36.0, 23.0, .Core(.ToggleLikeNow))
     }
+    if s.now_aim() is .Some(aim) { v.on_input { move e => menu_press(e, aim) } }
 }
 
 priv fn draw_big_play(mut v: ui.View<Msg>, look: Covers, s: State) {

@@ -7,7 +7,7 @@ pub fn State.stage_wide(s: State) -> bool { s.staged() && s.w >= STAGE_WIDE }
 
 pub fn State.stage_side_w(s: State) -> f32 { std.f32.round(s.w * 0.5) - 32.0 }
 
-fn State.stage_main_w(s: State) -> f32 { if s.w >= STAGE_WIDE { s.w - s.stage_side_w() - 32.0 } else { s.w } }
+priv fn State.stage_main_w(s: State) -> f32 { if s.w >= STAGE_WIDE { s.w - s.stage_side_w() - 32.0 } else { s.w } }
 
 priv fn State.stage_art(s: State) -> f32 {
     let tall = s.main_h() - STAGE_TOP - 172.0
@@ -31,7 +31,7 @@ fn draw_stage(mut v: ui.View<Msg>, look: Covers, s: State, risen: f32) {
             draw_stage_parts(mut v, look, s, sh)
             draw_stage_head(mut v, look)
         }
-        if s.reads() { v.on_input { move e => menu_press(e) ?? .Pass } } else { rolls(mut v) { dy => .RightScroll(dy) } }
+        if !s.reads() { rolls(mut v) { dy => .RightScroll(dy) } }
     }
 }
 
@@ -46,6 +46,7 @@ priv fn draw_stage_parts(mut v: ui.View<Msg>, look: Covers, s: State, sh: Shades
     let .Some(t) = s.core.current_track() else { return draw_quiet(mut v, "Nothing plays yet") }
     v.row("parts", ui.Box { h: .Fill, pad: pad(0.0, STAGE_TOP, 0.0, 0.0) }) { v =>
         v.col("song", ui.Box { w: px(s.stage_main_w()), h: .Fill, align: .Center, justify: .Center, pad: pad(0.0, 0.0, 0.0, 20.0) }) { v => draw_stage_song(mut v, look, s, t) }
+        if s.now_aim() is .Some(aim) { song_rolls(mut v, aim) { dy => .RightScroll(dy) } }
         if s.stage_wide() { draw_stage_side(mut v, look, s, sh) }
     }
 }
