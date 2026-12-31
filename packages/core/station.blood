@@ -106,7 +106,7 @@ priv fn on_songs(mut s: State, seed: str, move tracks: Vec<Track>, move next: st
     let before = s.queue.items.len()
     s.queue.append_radio(ids)
     s.station.empty_pages = if s.queue.items.len() > before { 0 } else { s.station.empty_pages + 1 }
-    go_on(mut s, next)
+    turn_page(mut s, next)
 }
 
 priv fn play_station(mut s: State, ids: Vec<u32>, next: str) {
@@ -121,7 +121,7 @@ priv fn play_station(mut s: State, ids: Vec<u32>, next: str) {
     prefetch_upcoming(mut s)
 }
 
-priv fn go_on(mut s: State, next: str) {
+priv fn turn_page(mut s: State, next: str) {
     s.station.next = next.clone()
     if s.play.starved && s.queue.lines() > 0 { return step_queue(mut s, true, true) }
     if next.is_empty() || s.station.empty_pages >= EMPTY_PAGES_MOST { return end_station(mut s) }
