@@ -113,7 +113,7 @@ priv fn is_count_part(s: str) -> bool {
     s.ends_with(" views") || s.ends_with(" likes") || s.ends_with(" plays")
 }
 
-priv fn is_clock_part(s: str) -> bool {
+fn is_clock_part(s: str) -> bool {
     s.contains(":") && core.parse_duration_ms(s) > 0
 }
 
@@ -313,9 +313,13 @@ priv fn is_idle_panel(el: std.json.Cursor) -> bool {
 }
 
 priv fn parse_next_queue(queue: std.json.Cursor) -> Option<Vec<core.Track>> {
-    let tracks: Vec<core.Track> = []
-    let .Some(content) = opt_obj(queue, "content") else { return .Some(move tracks) }
+    let .Some(content) = opt_obj(queue, "content") else { return .Some([]) }
     let .Some(panel) = opt_obj(content, "playlistPanelRenderer") else { return .None }
+    parse_panel(panel)
+}
+
+priv fn parse_panel(panel: std.json.Cursor) -> Option<Vec<core.Track>> {
+    let tracks: Vec<core.Track> = []
     let .Some(cur) = opt_list(panel, "contents") else { return .None }
     let odd = false
     while ((try cur.next_elem()).ok() ?? .None) is .Some(el) {
@@ -348,6 +352,20 @@ pub fn parse_next(raw: [u8]) -> Option<NextResult> {
     while ((try cur.next_elem()).ok() ?? .None) is .Some(el) { next.read_tab(el) }
     if next.queue_broken && next.lyrics_browse_id.is_empty() { return .None }
     .Some(move next)
+}
+
+priv fn first_panel(root: std.json.Cursor) -> Option<std.json.Cursor> {
+    if reach_in(root, "continuationContents.playlistPanelContinuation") is .Some(panel) { return .Some(panel) }
+    let .Some(tabs) = reach_in(root, "contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs") else { return .None }
+    first_in(tabs, "tabRenderer.content.musicQueueRenderer.content.playlistPanelRenderer")
+}
+
+pub fn parse_station(raw: [u8]) -> Option<StationPage> {
+    let .Some(root) = document(raw) else { return .None }
+    let .Some(panel) = first_panel(root) else { return .None }
+    let .Some(tracks) = parse_panel(panel) else { return .None }
+    let next = if opt_list(panel, "continuations") is .Some(list) && first_in(list, "nextRadioContinuationData") is .Some(more) { read_str(more, "continuation") } else { "" }
+    .Some(StationPage { tracks, next })
 }
 
 priv fn parse_lyric_line(el: std.json.Cursor) -> Option<core.LyricLine> {

@@ -18,8 +18,14 @@ pub fn tell_core(mut s: State, move msg: core.Msg) {
     if s.core.page != was { arrive(mut s, was) }
 }
 
+priv fn leave_list(mut s: State) {
+    s.from = ""
+    s.pending = ""
+}
+
 priv fn apply_core(mut s: State, move msg: core.Msg) {
     if !is_quiet_tick(s.core, msg) { s.stirs += 1 }
+    if s.core.radio_replaces(msg) { leave_list(mut s) }
     core.on(mut s.core, move msg)
     forward_asks(mut s)
 }
@@ -111,7 +117,7 @@ priv fn show_card(mut s: State, move card: core.Card) {
 priv fn play_card(mut s: State, card: core.Card) {
     if s.pending == card.id { return }
     if s.core.lib.mix.card.id == card.id && !s.core.lib.mix.tracks.is_empty() {
-        return play_from(mut s, card.id, s.core.lib.mix.tracks.clone(), 0)
+        return play_all(mut s, card.id, s.core.lib.mix.tracks.clone())
     }
     s.pending = card.id.clone()
     s.errands.push(.Mix { id: card.id.clone() })
@@ -121,7 +127,7 @@ priv fn play_loaded(mut s: State, id: str, move tracks: Vec<core.Track>) {
     s.pending = ""
     if tracks.is_empty() { s.core.toast = "There are no songs to play in here" }
     let ids = [s.core.lib.intern(t.clone()) for t in tracks]
-    play_from(mut s, id, ids, 0)
+    play_all(mut s, id, ids)
 }
 
 priv fn press(mut s: State, spot: str, play: Play) {
@@ -131,24 +137,43 @@ priv fn press(mut s: State, spot: str, play: Play) {
 }
 
 priv fn start(mut s: State, play: Play) {
+    if play is .Radio(song) { tell_core(mut s, .StartRadio(.Song(song))) } else { start_list(mut s, play) }
+}
+
+priv fn start_list(mut s: State, play: Play) {
     match play {
         .Toggle => tell_core(mut s, .TogglePlay)
         .Card(card) => play_card(mut s, card)
         .From { key, tracks, at } => play_from(mut s, key, tracks.clone(), at)
-        .Nothing => {}
+        .All { key, tracks } => play_all(mut s, key, tracks.clone())
+        _ => {}
     }
+}
+
+priv fn play_all(mut s: State, key: str, move tracks: Vec<u32>) {
+    let at = s.core.queue.first_pick(tracks.len())
+    play_from(mut s, key, move tracks, at)
 }
 
 priv fn play_from(mut s: State, key: str, move tracks: Vec<u32>, at: u64) {
     if tracks.is_empty() { return }
     s.pending = ""
     s.from = key.clone()
+    s.errands.push(.Core(.KeepMix { id: key.clone() }))
     tell_core(mut s, .PlayListAt { tracks, at })
 }
 
+priv fn feed_queue(mut s: State, msg: core.Msg) {
+    match msg {
+        .MixMore { id, tracks } => if id == s.from { queue_more(mut s, tracks) }
+        .LikesLoaded { tracks, .. } => if s.from == LIKED { queue_more(mut s, tracks) }
+        _ => {}
+    }
+}
+
 priv fn queue_more(mut s: State, tracks: Vec<core.Track>) {
-    s.core.queue.extend([s.core.lib.intern(t.clone()) for t in tracks])
-    core.prefetch_upcoming(mut s.core)
+    let ids = [s.core.lib.intern(t.clone()) for t in tracks]
+    core.feed_queue(mut s.core, ids)
     core.prepare_ahead(mut s.core)
 }
 
@@ -184,7 +209,7 @@ pub fn hear(mut s: State, move msg: core.Msg) {
         tell_core(mut s, move msg)
         return play_loaded(mut s, wanted, songs)
     }
-    if msg is .MixMore { id, tracks } && id == s.from { queue_more(mut s, tracks) }
+    feed_queue(mut s, msg)
     let found = msg is .SearchFound { .. }
     tell_core(mut s, move msg)
     if found { s.off = roll(s.off, 0.0, s.main_most()) }
@@ -266,21 +291,18 @@ priv fn on_vein(mut s: State, move msg: Msg) {
 }
 
 priv fn escape(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    cmds.focus(ui.Id.none())
+    cmds.focus(leave_menu(mut s))
     if s.core.palette is .Some(_) { return tell_core(mut s, .CloseOverlay) }
     if s.staged() { set_stage(mut s) }
 }
 
 priv fn pick(mut s: State, at: u64) {
     let .Some(p) = std.mem.replace(mut s.core.palette, .None) else { return }
-    p.at = at
-    if at < p.found.len() && p.found[at].msg is .PlayTrack(_) {
-        s.from = ""
-        s.pending = ""
-    }
-    s.core.palette = .Some(move p)
     s.menu_at = .None
-    tell_core(mut s, .PaletteAccept)
+    if at < p.found.len() {
+        if p.found[at].msg is .PlayTrack(_) { leave_list(mut s) }
+        tell_core(mut s, p.found[at].msg.clone())
+    }
     s.ask = s.core.query.clone()
 }
 
@@ -291,7 +313,8 @@ priv fn open_palette(mut s: State, move kind: core.Msg, mut cmds: ui.Cmds<Msg>) 
 
 priv fn pick_and_leave(mut s: State, at: u64, mut cmds: ui.Cmds<Msg>) {
     pick(mut s, at)
-    cmds.focus(if s.core.search_editing { ask_field() } else { ui.Id.none() })
+    let back = leave_menu(mut s)
+    cmds.focus(if s.core.search_editing { ask_field() } else { back })
 }
 
 priv fn on_palette(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
@@ -312,11 +335,14 @@ priv fn move_by(mut s: State, by: i64) {
     s.show_row(s.core.selected)
 }
 
-priv fn on_list(mut s: State, move msg: Msg) {
+priv fn on_list(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Press { spot, play } => press(mut s, spot, play)
-        .Move(by) => move_by(mut s, by)
-        _ => if s.picked { play_from(mut s, s.page_key(), s.rows(), s.core.selected) }
+        .Move(by) => {
+            if s.core.page != .Search { cmds.focus(ui.Id.none()) }
+            move_by(mut s, by)
+        }
+        _ => if s.picked { start(mut s, s.row_play(s.rows(), s.core.selected)) }
     }
 }
 
@@ -417,7 +443,7 @@ priv fn is_list(m: Msg) -> bool { m is .Press { .. } | .Move(_) | .Enter }
 priv fn route(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if is_ask(msg) { return on_ask(mut s, move msg, mut cmds) }
     if is_scroll(msg) { return on_scroll(mut s, move msg) }
-    if is_list(msg) { return on_list(mut s, move msg) }
+    if is_list(msg) { return on_list(mut s, move msg, mut cmds) }
     if is_flow(msg) { return on_flow(mut s, move msg) }
     if is_over(msg) { return on_palette(mut s, move msg, mut cmds) }
     on_account(mut s, move msg, mut cmds)

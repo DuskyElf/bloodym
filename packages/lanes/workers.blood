@@ -61,14 +61,21 @@ priv fn run_lyrics(id: str, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, s
     }
 }
 
-priv fn run_next(id: str, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str>>>) -> Vec<core.Msg> needs { http.Client } {
-    match try innertube.fetch_next(id) {
+priv fn run_next(id: str, radio: bool, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str>>>) -> Vec<core.Msg> needs { http.Client } {
+    match if radio { try innertube.fetch_radio(id) } else { try innertube.fetch_next(id) } {
         .Ok(next) => {
             store_lyric_id(lyric_ids, id, next.lyrics_browse_id)
             if next.queue_broken { return innertube.change_in(innertube.NEXT_PART).warning() }
             [.NextLoaded { video_id: id.clone(), tracks: next.tracks }]
         }
         .Err(e) => e.warning()
+    }
+}
+
+priv fn run_station(account: innertube.Account, seed: str, next: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+    match try innertube.fetch_station(account, seed, next) {
+        .Ok(page) => [.StationLoaded { seed: seed.clone(), tracks: page.tracks.clone(), next: page.next.clone() }]
+        .Err(e) => [.StationFailed { seed: seed.clone(), detail: e.explain("") }]
     }
 }
 
@@ -120,6 +127,7 @@ priv fn run_fast(mut mixes: MixDesk, call: Call, mut later: Vec<Call>, l: Lanes)
             let _ = l.fast.drain(mut later)
             if !changes_account(later, mixes.account) { tell_all(news, l.inbox) }
         }
+        .Core(.KeepMix { id }) => mixes.keep(id)
         .Mix { id } => {
             for msg in mixes.open(id) { tell(l.inbox, msg.clone()) }
         }
@@ -192,7 +200,8 @@ fn Shelfman.seat(mut k: Shelfman, account: innertube.Account) -> Vec<core.Msg> n
 priv fn Shelfman.take(mut k: Shelfman, call: Call, lyric_ids: std.sync.Shared<std.sync.Mutex<Map<str, str>>>) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
     match call {
         .Core(.LoadHome { mood }) => k.home.open(mood)
-        .Core(.FetchNext { video_id }) => run_next(video_id, lyric_ids)
+        .Core(.FetchNext { video_id, radio }) => run_next(video_id, radio, lyric_ids)
+        .Core(.FetchStation { seed, next }) => run_station(k.home.account, seed, next)
         .Session(account) => k.seat(account)
         _ => []
     }

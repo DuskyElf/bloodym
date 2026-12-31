@@ -44,7 +44,7 @@ priv fn draw_upper(mut v: ui.View<Msg>, look: Covers, s: State) {
     }
 }
 
-priv fn ch(c: u8) -> ui.KeyIn { .Char { ch: c.to_u32() } }
+fn ch(c: u8) -> ui.KeyIn { .Char { ch: c.to_u32() } }
 
 priv fn chords() -> Vec<(ui.KeyIn, Msg)> {
     [
@@ -70,6 +70,8 @@ priv fn plain_keys(s: State) -> Vec<(ui.KeyIn, Msg)> {
         (.Up, .Move(-1)),
         (.Down, .Move(1)),
         (.Enter, .Enter),
+        (.PageUp, .Scroll(s.main_h() * -0.8)),
+        (.PageDown, .Scroll(s.main_h() * 0.8)),
         (ch('/'), .FocusAsk),
         (ch('n'), .Core(.Next)),
         (ch('p'), .Core(.Prev)),
@@ -92,7 +94,12 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: State) {
     if s.core.palette is .Some(_) { return }
     for (key, msg) in plain_keys(s) { v.key(key, ui.Mods {}, msg.clone()) }
     v.key(.F { n: 10 }, ui.Mods { shift: true }, .MenuKey)
-    if !s.picked { return }
+    bind_row_keys(mut v, s.picked)
+}
+
+priv fn bind_row_keys(mut v: ui.View<Msg>, picked: bool) {
+    v.key(ch('R'), ui.Mods { shift: true }, .Core(if picked { .RadioSelected } else { .RadioNow }))
+    if !picked { return }
     v.key(ch('a'), ui.Mods {}, .Core(.QueueSelected))
     v.key(ch('A'), ui.Mods { shift: true }, .Core(.NextSelected))
 }
