@@ -1433,11 +1433,12 @@ test "a line of the queue is dragged to a new place, moved by keys and removed" 
         let was = b.state.core.queue.upcoming(9)
         let (x, y) = b.middle(panel_line(0))
         b.send(.Move { x, y })
-        let (gx, gy) = b.middle(panel_line(0).child("grip"))
-        b.send(.Down { x: gx, y: gy })
-        b.send(.Move { x: gx, y: gy + QUEUE_ROW * 2.0 })
+        assert(b.shows(panel_line(0).child("grip")))
+        b.send(.Down { x, y })
+        b.send(.Move { x, y: y + QUEUE_ROW * 2.0 })
         assert(b.state.lines_shown()[2] == was[0] && b.state.core.queue.upcoming(9) == was)
-        b.send(.Up { x: gx, y: gy + QUEUE_ROW * 2.0 })
+        assert(b.shows(panel_line(2).child("grip")) && !b.shows(panel_line(0).child("grip")))
+        b.send(.Up { x, y: y + QUEUE_ROW * 2.0 })
         assert(b.state.carry is .None && b.state.core.queue.upcoming(3) == [was[1], was[2], was[0]])
         b.send(.Focus { id: panel_line(2) })
         b.send(.Key { key: .Up, mods: ui.Mods { opt: true } })
@@ -1446,6 +1447,28 @@ test "a line of the queue is dragged to a new place, moved by keys and removed" 
         b.send(.Key { key: .Delete })
         assert(b.state.core.queue.upcoming(1) == [was[1]] && b.state.core.play.track == b.state.core.queue.current())
         b.click(x - 60.0, y)
+        assert(b.state.core.play.track == .Some(was[1]))
+    }
+}
+
+test "a line of the queue plays on a shaky click, but not when it is dragged away and back" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.state.core.drawer = .Queue
+        b.redraw()
+        let was = b.state.core.queue.upcoming(9)
+        let playing = b.state.core.play.track
+        let (x, y) = b.middle(panel_line(1))
+        b.send(.Down { x, y })
+        b.send(.Move { x, y: y + QUEUE_ROW })
+        b.send(.Move { x, y })
+        b.send(.Up { x, y })
+        assert(b.state.carry is .None && b.state.core.queue.upcoming(9) == was && b.state.core.play.track == playing)
+        b.send(.Down { x, y })
+        b.send(.Move { x: x + 2.0, y: y + 2.0 })
+        assert(b.state.carry is .None)
+        b.send(.Up { x: x + 2.0, y: y + 2.0 })
         assert(b.state.core.play.track == .Some(was[1]))
     }
 }
