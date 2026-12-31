@@ -2,24 +2,53 @@ namespace gui
 
 priv const QUIET_WORDS: u32 = 0x6b5f62
 
+priv const NEVER_LAST: str = "「『（【〈《"
+priv const NEVER_FIRST: str = "」』）】〉》、。，．！？ー…ぁぃぅぇぉっゃゅょァィゥェォッャュョ"
+
+priv fn has_char(marks: str, wanted: u32) -> bool {
+    for c in marks.chars() { if c == wanted { return true } }
+    false
+}
+
+priv fn may_break(before: u32, after: u32) -> bool {
+    if before == ' ' { return true }
+    if !is_han_or_kana(before) && !is_han_or_kana(after) { return false }
+    !has_char(NEVER_LAST, before) && !has_char(NEVER_FIRST, after)
+}
+
+fn pieces(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let (from, at, before): (u64, u64, u32) = (0, 0, 0)
+    while at < text.len() {
+        let next = std.text.decode_char(text, at)
+        let c: u32 = next.c
+        if at > 0 && may_break(before, c) {
+            out.push(text[from..at].clone())
+            from = at
+        }
+        before = c
+        at += next.len
+    }
+    out.push(text[from..text.len()].clone())
+    out
+}
+
 fn break_words(mut v: ui.View<Msg>, text: str, size: f32, w: f32) -> Vec<str> {
     let st = suited(text, type_of(size, BOLD, TEXT))
     if measure(mut v, text, st) <= w { return [text.clone()] }
     let gap = measure(mut v, "a a", st) - measure(mut v, "aa", st)
     let rows: Vec<str> = []
     let (row, wide): (str, f32) = ("", 0.0)
-    for part in text.split(" ") {
-        let more = measure(mut v, part, st)
-        if row.is_empty() {
-            row = part.clone()
-            wide = more
-        } else if wide + gap + more > w {
-            rows.push(row)
-            row = part.clone()
+    for piece in pieces(text) {
+        let more = measure(mut v, piece.trim(), st)
+        let space = if row.ends_with(" ") { gap } else { 0.0 }
+        if !row.is_empty() && wide + space + more > w {
+            rows.push(row.trim().clone())
+            row = piece.clone()
             wide = more
         } else {
-            row = "$row $part"
-            wide += gap + more
+            row.push(piece)
+            wide += space + more
         }
     }
     rows.push(row)

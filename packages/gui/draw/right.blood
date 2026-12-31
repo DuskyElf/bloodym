@@ -107,7 +107,7 @@ priv fn draw_verse(mut v: ui.View<Msg>, i: u64, words: str, w: f32) {
     let plain = type_of(24.0, BOLD, 0xf0e8e9)
     let st = suited(words, plain)
     v.col_ix(i, ui.Box { h: .Hug, gap: 0.0, pad: ui.Insets.xy(0.0, 7.0) }) { v =>
-        if st.font.face == plain.font.face { return v.text("t", words, v.style(plain)) }
+        if st.font.face == plain.font.face && eastern_faces(words) is .None { return v.text("t", words, v.style(plain)) }
         let rows = break_words(mut v, words, 24.0, w)
         for k in 0..rows.len() { line(mut v, "$k", rows[k], .Fill, st) }
     }

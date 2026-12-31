@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libfreetype-dev \
     libharfbuzz-dev \
     libfontconfig-dev \
+    fonts-noto-cjk \
     libdbus-1-dev \
     libgnutls28-dev \
     mesa-vulkan-drivers \

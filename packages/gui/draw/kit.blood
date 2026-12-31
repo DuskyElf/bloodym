@@ -7,7 +7,7 @@ fn line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, st: ui.Style) {
 }
 
 fn line_in(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, h: f32, st: ui.Style) {
-    if hindi_at(text) is .None { return v.text_box(key, text, w, px(h), v.style(st)) }
+    if hindi_at(text) is .None { return v.text_box(key, text, w, px(h), v.style(suited(text, st))) }
     let suit = v.style(suited(text, st))
     let (lead, rest) = split_hindi(text)
     let tall = px(std.f32.ceil(st.font.size_pt * HINDI_TALL))
