@@ -468,14 +468,33 @@ static void restart_dsp(BymEngine *e, DecodeCtx *c) {
     bym_dsp_set_track_loudness(e->dsp, c->loudness_mdb, c->has_loudness);
 }
 
-static int32_t write_pcm(BymEngine *e, DecodeCtx *c, int32_t frames) {
+static void shape_pcm(BymEngine *e, float *pcm, int32_t frames) {
     sync_dsp_opts(e);
-    bym_dsp_process(e->dsp, c->pcm, frames, atomic_load(&e->volume_pct), atomic_load(&e->muted));
+    bym_dsp_process(e->dsp, pcm, frames, atomic_load(&e->volume_pct), atomic_load(&e->muted));
     atomic_fetch_add(&e->frames_decoded, (uint64_t)frames);
-    if (e->null_output) return 0;
-    if (bym_sink_write(e->sink, c->pcm, frames, NULL, 0) == 0) return 0;
+}
+
+static int32_t write_ready(BymEngine *e, float *pcm, int32_t left) {
+    int32_t frames = e->null_output ? left : bym_sink_ready(e->sink, left);
+    if (frames <= 0) return -1;
+    shape_pcm(e, pcm, frames);
+    if (e->null_output) return frames;
+    return bym_sink_write(e->sink, pcm, frames, NULL, 0) == 0 ? frames : -1;
+}
+
+static int32_t resume_output(BymEngine *e) {
     if (has_seek(e)) return 0;
     return is_aborted(e) ? -1 : recover_output(e);
+}
+
+static int32_t write_pcm(BymEngine *e, DecodeCtx *c, int32_t frames) {
+    int32_t done = 0;
+    while (done < frames) {
+        int32_t n = write_ready(e, c->pcm + (size_t)done * 2, frames - done);
+        if (n < 0) return resume_output(e);
+        done += n;
+    }
+    return 0;
 }
 
 static int64_t frame_start_us(DecodeCtx *c, AVFrame *f) {

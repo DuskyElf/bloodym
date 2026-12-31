@@ -65,6 +65,7 @@ static int fake_setpriority(int which, id_t who, int nice_value) {
 #define TONE_FRAMES (BYM_RATE * TONE_MS / 1000)
 #define CD_RATE 44100
 #define TOP_RATE 384000
+#define SLICE (BYM_RATE / 100)
 #define SIX_DB_DOWN 0.501187f
 
 static char tone[256];
@@ -76,11 +77,12 @@ static float heard_pcm[TOP_RATE * 2];
 struct BymSink {
     BymStop stop;
     int32_t rate;
+    int32_t has_room;
 };
 
 static struct {
     int opens, writes, fail_at, fail_from, refuse_open, block_at, gate_at, held, flushes, drains, closes;
-    int32_t device_rate, only_rate;
+    int32_t device_rate, only_rate, room;
     int64_t latency, frames, kept, first_pcm_us, lost_us, back_us;
 } fake;
 
@@ -134,13 +136,26 @@ static void pass_gate(void) {
     await_signal(&released);
 }
 
-int32_t bym_sink_write(BymSink *s, const float *pcm, int32_t frames, char *err, int32_t cap) {
-    (void)err;
-    (void)cap;
+static int32_t await_room(BymSink *s) {
+    if (s->has_room) return 0;
     fake.writes++;
     pass_gate();
     if (fake.writes == fake.block_at) return block_until_stopped(s);
     if (fake.writes == fake.fail_at || (fake.fail_from && fake.writes >= fake.fail_from)) return lose_device();
+    s->has_room = 1;
+    return 0;
+}
+
+int32_t bym_sink_ready(BymSink *s, int32_t frames) {
+    if (await_room(s) < 0) return -1;
+    return fake.room && fake.room < frames ? fake.room : frames;
+}
+
+int32_t bym_sink_write(BymSink *s, const float *pcm, int32_t frames, char *err, int32_t cap) {
+    (void)err;
+    (void)cap;
+    if (await_room(s) < 0) return -1;
+    s->has_room = 0;
     stamp_pcm();
     keep_pcm(pcm, frames);
     return 0;
@@ -484,26 +499,46 @@ static void a_loud_next_song_is_turned_down_without_a_gap(void) {
     expect_samples(settled, settled, TONE_FRAMES - settled, SIX_DB_DOWN);
 }
 
-static int32_t differs_after(int64_t from) {
+static int32_t differs_between(int64_t from, int64_t to) {
     int32_t changed = 0;
-    for (int64_t i = from; i < fake.kept; i++) changed += heard_pcm[i * 2] != (float)tone_sample((int32_t)i) / 32768.0f;
+    for (int64_t i = from; i < to; i++) changed += heard_pcm[i * 2] != (float)tone_sample((int32_t)i) / 32768.0f;
     return changed;
 }
 
-static void hear_change(int32_t eq_preset, int32_t crossfeed) {
+static BymEngine *load_into_a_full_sink(void) {
     BymEngine *e = load_gated(tone, 3, 0);
-    int32_t before = (int32_t)fake.kept;
-    bym_set_audio(e, 1, 1, eq_preset, crossfeed);
-    raise_signal(&released);
+    fake.room = SLICE;
+    return e;
+}
+
+static void expect_change_from(BymEngine *e, int32_t before) {
     expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
     assert(fake.kept == TONE_FRAMES && fake.opens == 1 && fake.flushes == 0);
     expect_samples(0, 0, before, 1.0f);
-    assert(differs_after(before) > TONE_FRAMES / 2);
+    assert(differs_between(before, before + SLICE) > SLICE / 2);
+    assert(differs_between(before, fake.kept) > TONE_FRAMES / 2);
 }
 
-static void sound_settings_apply_while_playing(void) {
+static void hear_change(int32_t eq_preset, int32_t crossfeed) {
+    BymEngine *e = load_into_a_full_sink();
+    int32_t before = (int32_t)fake.kept;
+    bym_set_audio(e, 1, 1, eq_preset, crossfeed);
+    raise_signal(&released);
+    expect_change_from(e, before);
+}
+
+static void hear_mute(void) {
+    BymEngine *e = load_into_a_full_sink();
+    int32_t before = (int32_t)fake.kept;
+    bym_set_volume(e, 100, 1);
+    raise_signal(&released);
+    expect_change_from(e, before);
+}
+
+static void a_change_made_while_the_sink_is_full_is_heard_next(void) {
     hear_change(BYM_EQ_WARM, BYM_XFEED_OFF);
     hear_change(BYM_EQ_FLAT, BYM_XFEED_CMOY);
+    hear_mute();
 }
 
 static void set_boost(BymEngine *e, int32_t gain_tenths, int32_t count) {
@@ -512,16 +547,13 @@ static void set_boost(BymEngine *e, int32_t gain_tenths, int32_t count) {
 }
 
 static void custom_bands_apply_while_playing(void) {
-    BymEngine *e = load_gated(tone, 3, 0);
+    BymEngine *e = load_into_a_full_sink();
     int32_t before = (int32_t)fake.kept;
     set_boost(e, 60, BYM_EQ_BANDS);
     bym_set_audio(e, 1, 1, BYM_EQ_CUSTOM, BYM_XFEED_OFF);
     raise_signal(&released);
     for (int32_t i = 0; i < 200; i++) set_boost(e, 60 + i % 60, BYM_EQ_BANDS);
-    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
-    assert(fake.kept == TONE_FRAMES && fake.opens == 1 && fake.flushes == 0);
-    expect_samples(0, 0, before, 1.0f);
-    assert(differs_after(before) > TONE_FRAMES / 2);
+    expect_change_from(e, before);
 }
 
 static void malformed_bands_are_ignored(void) {
@@ -567,7 +599,7 @@ static void check_output_rates(void) {
 static void check_sound(void) {
     a_loud_song_is_turned_down_only_when_normalizing();
     a_loud_next_song_is_turned_down_without_a_gap();
-    sound_settings_apply_while_playing();
+    a_change_made_while_the_sink_is_full_is_heard_next();
     custom_bands_apply_while_playing();
     malformed_bands_are_ignored();
 }

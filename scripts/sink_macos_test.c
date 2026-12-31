@@ -130,11 +130,11 @@ static BymSink *open_at(int32_t rate) {
 static BymSink *fresh_sink(void) { return open_at(48000); }
 
 static int write_frames(BymSink *s, int32_t frames, char *err) {
-    static float pcm[2048 * 2];
+    static float pcm[4096 * 2];
     return bym_sink_write(s, pcm, frames, err, 64);
 }
 
-static void fill(BymSink *s) {
+static void fill_queue(BymSink *s) {
     for (int i = 0; i < BYM_AQ_BUFS; i++) assert(write_frames(s, 480, NULL) == 0);
 }
 
@@ -145,7 +145,7 @@ static void refused_buffers_stay_usable(void) {
     for (int i = 0; i < BYM_AQ_BUFS * 2; i++) assert(write_frames(s, 480, err) < 0);
     assert(strcmp(err, "AudioQueue error -50") == 0);
     fake.refuse_enqueue = 0;
-    fill(s);
+    fill_queue(s);
     assert(waits == 0 && fake.queued == BYM_AQ_BUFS);
     bym_sink_close(s);
 }
@@ -153,7 +153,7 @@ static void refused_buffers_stay_usable(void) {
 static void missing_callbacks_end_the_write(void) {
     BymSink *s = fresh_sink();
     char err[64];
-    fill(s);
+    fill_queue(s);
     assert(write_frames(s, 480, err) < 0);
     assert(fake.starts == 2 && strcmp(err, "audio output stalled") == 0);
     bym_sink_close(s);
@@ -161,7 +161,7 @@ static void missing_callbacks_end_the_write(void) {
 
 static void stop_ends_a_blocked_write(void) {
     BymSink *s = fresh_sink();
-    fill(s);
+    fill_queue(s);
     stopping = 1;
     assert(write_frames(s, 480, NULL) < 0);
     assert(waits == 0);
@@ -177,16 +177,46 @@ static void a_queue_that_cannot_start_is_reported(void) {
 
 static void latency_counts_queue_and_device(void) {
     BymSink *s = fresh_sink();
-    fill(s);
+    fill_queue(s);
     fake.played = 480;
-    assert(bym_sink_latency_ms(s) == 70 + 20);
+    assert(bym_sink_latency_ms(s) == 30 + 20);
+    bym_sink_close(s);
+}
+
+static void a_full_sink_holds_forty_ms(int32_t rate, int32_t packet) {
+    BymSink *s = open_at(rate);
+    stopping = 1;
+    while (write_frames(s, packet, NULL) == 0) {}
+    int64_t queued_ms = bym_sink_latency_ms(s) - 20;
+    printf("%d Hz in packets of %d: %lld ms queued\n", rate, packet, (long long)queued_ms);
+    assert(queued_ms == 40);
+    bym_sink_close(s);
+}
+
+static void check_queue_length(void) {
+    a_full_sink_holds_forty_ms(48000, 960);
+    a_full_sink_holds_forty_ms(48000, 120);
+    a_full_sink_holds_forty_ms(44100, 1024);
+    a_full_sink_holds_forty_ms(384000, 4096);
+}
+
+static void a_partly_filled_buffer_is_drained_or_flushed(void) {
+    BymSink *s = fresh_sink();
+    assert(bym_sink_ready(s, 960) == 480 && bym_sink_ready(s, 100) == 100);
+    assert(write_frames(s, 100, NULL) == 0 && fake.queued == 0);
+    assert(bym_sink_ready(s, 960) == 380);
+    bym_sink_drain(s);
+    assert(fake.queued == 1 && fake.starts == 1 && fake.bufs[0].mAudioDataByteSize == 800);
+    assert(write_frames(s, 100, NULL) == 0);
+    bym_sink_flush(s);
+    assert(fake.queued == 1 && bym_sink_ready(s, 960) == 480);
     bym_sink_close(s);
 }
 
 static void hold_pauses_and_resumes_queue_immediately(void) {
     BymSink *s = fresh_sink();
     pauses = 0;
-    fill(s);
+    fill_queue(s);
     int before = fake.starts;
     bym_sink_hold(s, 1);
     assert(pauses == 1);
@@ -223,7 +253,9 @@ int main(void) {
     missing_callbacks_end_the_write();
     stop_ends_a_blocked_write();
     a_queue_that_cannot_start_is_reported();
+    check_queue_length();
     latency_counts_queue_and_device();
+    a_partly_filled_buffer_is_drained_or_flushed();
     hold_pauses_and_resumes_queue_immediately();
     device_rate_is_read_or_zero();
     a_sink_opens_at_the_requested_rate();
