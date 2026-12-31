@@ -8,6 +8,7 @@ priv fn sign_table_of_hits() -> Vec<(str, str)> {
         ("Play", "play"), ("Pause", "pause"), ("Next track", "next"), ("Previous track", "prev"), ("Shuffle on", "shuffle"), ("Shuffle off", "shuffle"),
         ("Cycle repeat", "repeat"), ("Like current track", "hollow"), ("Now playing", "now"), ("Queue drawer", "queue"), ("Lyrics drawer", "lyrics"),
         ("Home", "home"), ("Liked Songs", "heart"), ("Toggle sidebar", "sidebar"), ("Mute / unmute", "mute"), ("Quit", "exit"),
+        ("Options for current track", "note"), ("Play next", "play-next"), ("Add to queue", "enqueue"), ("Move up", "up"), ("Move down", "down"), ("Remove from queue", "close"),
     ]
 }
 
@@ -34,9 +35,37 @@ priv fn State.hit_cover(s: State, h: core.Hit) -> str {
     ""
 }
 
-fn draw_behind(mut v: ui.View<Msg>) {
-    v.col("behind", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ink_a(0x050304, 0.72)) }) }) { v =>
+fn draw_behind(mut v: ui.View<Msg>, dim: f32) {
+    v.col("behind", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ink_a(0x050304, dim)) }) }) { v =>
         unseen(mut v, "b", "Close", bare(), .Escape)
+    }
+}
+
+priv fn draw_deed(mut v: ui.View<Msg>, look: Covers, h: core.Hit, i: u64, on: bool) {
+    let st = ui.Style { radius: 9.0, bg: .Some(ink_a(BLOOD, if on { 0.9 } else { 0.0 })), hover_bg: .Some(if on { ink(BLOOD) } else { white(0.07) }) }
+    v.row_ix(i, ui.Box { h: px(MENU_ROW), gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(st) }) { v =>
+        v.on_click(.Pick(i))
+        sign(mut v, look, "i", hit_sign(h), 28.0, 19.0, if on { 0xffffff } else { DIM })
+        line(mut v, "t", h.label, .Fill, type_of(15.5, REGULAR, 0xffffff))
+    }
+}
+
+priv fn bind_menu_keys(mut v: ui.View<Msg>, at: u64) {
+    v.key(.Down, ui.Mods {}, .Core(.PaletteMove(1)))
+    v.key(.Up, ui.Mods {}, .Core(.PaletteMove(-1)))
+    v.key(.Enter, ui.Mods {}, .Pick(at))
+    v.key(.Escape, ui.Mods {}, .Escape)
+}
+
+fn draw_menu(mut v: ui.View<Msg>, look: Covers, s: State, p: core.Palette) {
+    draw_behind(mut v, 0.0)
+    v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Escape) } else { .Pass } }
+    let (x, y, w, h) = s.menu_box(p.found.len())
+    float(mut v, "menu", x, y, w, h) { v =>
+        v.col("deeds", ui.Box { h: .Fill, gap: 0.0, pad: ui.Insets.xy(6.0, 5.0) }) { v =>
+            for i in 0..p.found.len() { draw_deed(mut v, look, p.found[i], i, i == p.at) }
+            bind_menu_keys(mut v, p.at)
+        }
     }
 }
 
@@ -75,7 +104,7 @@ priv fn draw_hit_tail(mut v: ui.View<Msg>, h: core.Hit, on: bool) {
 }
 
 fn draw_palette(mut v: ui.View<Msg>, look: Covers, s: State, p: core.Palette) {
-    draw_behind(mut v)
+    draw_behind(mut v, 0.72)
     let n = std.num.min(p.found.len(), PALETTE_ROWS)
     let first = if p.at >= n { p.at + 1 - n } else { 0 }
     let h = 60.0 + n.to_f32() * 46.0 + if n > 0 { 12.0 } else { 0.0 }
