@@ -130,6 +130,7 @@ fn is_menu_key(code: u32, mods: u8) -> bool {
 priv fn match_queue_key(code: u32) -> Option<core.Msg> {
     if code == 'a' { return .Some(.QueueSelected) }
     if code == 'A' { return .Some(.NextSelected) }
+    if code == 'R' { return .Some(.RadioSelected) }
     if code == terminal.KEY_TAB { return .Some(.FocusLines) }
     .None
 }

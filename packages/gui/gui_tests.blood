@@ -1266,11 +1266,11 @@ test "the menu stays inside the window, is walked by keys and does what was pick
             let .Some(r) = b.scene.rect_of(ui.key("window").child("menu").child("panel")) else { return assert(false) }
             assert(r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= b.state.w && r.y + r.h <= b.state.h)
         }
-        b.send(.Key { key: .Down })
+        for _ in 0u64..2 { b.send(.Key { key: .Down }) }
         b.send(.Key { key: .Enter })
         assert(b.state.core.palette is .None && b.state.core.toast == "Added to queue")
         b.ask_menu(300.0, 430.0)
-        b.press(deed(0))
+        b.press(deed(1))
         assert(b.state.core.queue.peek() == .Some(rows[0]) && b.state.core.toast == "Plays next")
         b.ask_menu(300.0, 430.0)
         b.click(900.0, 200.0)
@@ -1347,4 +1347,112 @@ test "liked songs that load while they play join the queue, and shuffle starts a
     assert starts.any({ id => id != starts[0] })
     on(mut s, .Press { spot: "row", play: .From { key: "x", tracks: many, at: 7 } }, mut ui.Cmds.new<Msg>())
     assert s.core.now_id() == "m7"
+}
+
+priv fn Bench.menu_at(mut b: Bench, x: f32, y: f32) -> str {
+    b.ask_menu(x, y)
+    let out = ""
+    if b.state.core.palette is .Some(p) {
+        out = p.about.clone()
+        for h in p.found { out = "$out, ${h.label}" }
+    }
+    b.send(.Key { key: .Escape })
+    out
+}
+
+test "cards have their own menu on a shelf, in the library and on the page they open" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        let playlist = "Start radio, Play next, Add to queue"
+        let card = first_card(b.state)
+        b.state.off = 420.0
+        b.redraw()
+        let (x, y) = b.middle(card_at(2, 0))
+        assert(b.menu_at(x, y) == "${card.title}, $playlist")
+        let things = b.state.library_things()
+        for i in 0..things.len() {
+            let told = b.menu_at(120.0, b.state.side_top() + SIDE_ROW * (i.to_f32() + 0.5))
+            if SIDE_ROW * (i.to_f32() + 1.0) > b.state.side_view() { break }
+            assert(if things[i].open is .Open(own) { told.starts_with("${own.title}, Start radio") } else { told.is_empty() })
+        }
+        let (left, below) = b.middle(card_at(2, 0).child("t"))
+        b.click(left, below)
+        assert(b.state.core.page == .Mix)
+        assert(b.menu_at(500.0, 200.0) == "${card.title}, $playlist")
+        b.state.off = 30.0
+        b.state.side_off = 30.0
+        b.redraw()
+        b.send(.Wheel { x: 500.0, y: 200.0, dy: -20.0 })
+        b.send(.Wheel { x: 120.0, y: b.state.side_top() + SIDE_ROW * 0.5, dy: -20.0 })
+        assert(b.state.off < 30.0 && b.state.side_off < 30.0)
+    }
+}
+
+test "a radio is started from the menu, and a song found by search starts its own" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.state.off = 420.0
+        b.redraw()
+        let (x, y) = b.middle(card_at(2, 0))
+        let card = first_card(b.state)
+        b.ask_menu(x, y)
+        b.press(deed(0))
+        assert(b.state.core.station.seed == card.id && b.state.core.station.opening && b.state.core.page == .Home)
+        b.state.from = "list"
+        hear(mut b.state, .StationLoaded { seed: "other", tracks: [core.Track { id: "n" }], next: "" })
+        assert(b.state.from == "list")
+        hear(mut b.state, .StationLoaded { seed: card.id.clone(), tracks: [core.Track { id: "n" }], next: "" })
+        assert(b.state.from.is_empty() && b.state.core.now_id() == "n" && b.state.menu_at is .None)
+        let s = demo_state("fixtures")
+        s.core.page = .Search
+        ask_for(mut s, "q")
+        songs_heard(mut s, "q", 4)
+        let rows = s.rows()
+        let cmds = ui.Cmds.new<Msg>()
+        on(mut s, .Press { spot: "r", play: s.row_play(rows, 2) }, mut cmds)
+        assert(s.core.queue.current() == .Some(rows[2]) && s.core.queue.lines() == 0 && s.from.is_empty())
+        assert(s.core.station.seed == core.song_station(s.core.lib.tracks[rows[2].to_u64()].id))
+    }
+}
+
+priv fn Bench.menu_by_key(mut b: Bench, id: ui.Id, key: ui.Input) -> bool {
+    b.send(.Focus { id })
+    b.send(key)
+    let place = b.middle(ui.key("window").child("menu").child("panel"))
+    b.state.core.palette is .Some(_) && place.0 > 0.0
+}
+
+test "a focused card opens its menu by keys and has the focus again after it" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.state.off = 420.0
+        b.redraw()
+        let small: u8 = 'o'
+        let keys = [ui.Input.Key { key: .Char { ch: small.to_u32() } }, ui.Input.Key { key: .F { n: 10 }, mods: ui.Mods { shift: true } }]
+        let card = first_card(b.state)
+        for key in keys {
+            assert(b.menu_by_key(card_at(2, 0), key.clone()))
+            assert(b.state.core.palette is .Some(p) && p.about == card.title && p.found[0].label == "Start radio")
+            let (x, y) = b.state.menu_at ?? (0.0, 0.0)
+            let (cx, cy) = b.middle(card_at(2, 0))
+            assert((x - cx).abs() < 2.0 && (y - cy).abs() < 40.0)
+            b.send(.Key { key: .Escape })
+            assert(b.state.core.palette is .None && b.scene.focused() == card_at(2, 0) && b.scene.focus_visible())
+        }
+        let things = b.state.library_things()
+        for i in 0..things.len() {
+            let .Open(own) = things[i].open else { continue }
+            let row = side_id().child("lists").index(i).child("in")
+            assert(b.menu_by_key(row, keys[0].clone()) && b.state.core.palette is .Some(p) && p.about == own.title)
+            b.send(.Key { key: .Down })
+            b.send(.Key { key: .Enter })
+            assert(b.state.core.palette is .None && b.state.core.adding.len() == 1 && b.scene.focused() == row)
+            break
+        }
+        b.send(.Key { key: .PageDown })
+        assert(b.state.off > 420.0)
+    }
 }

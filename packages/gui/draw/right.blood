@@ -31,24 +31,24 @@ fn draw_badge(mut v: ui.View<Msg>, look: Covers, s: State) {
     }
 }
 
-priv fn carry_msg(e: ui.DragEvent, line: Aim, lines: u64) -> Msg {
-    let from = line.line ?? 0
+priv fn carry_msg(e: ui.DragEvent, song: u32, from: u64, lines: u64) -> Msg {
     let last = std.num.max(lines, 1) - 1
     let to = std.f32.clamp(from.to_f32() + std.f32.round(e.dy / QUEUE_ROW), 0.0, last.to_f32()).to_u64()
     match e.kind {
         .End => .PutDown
         .Cancel => .LetLine
-        _ => .Carry(Carry { song: line.song, from, to })
+        _ => .Carry(Carry { song, from, to })
     }
 }
 
 priv fn draw_line_end(mut v: ui.View<Msg>, look: Covers, s: State, t: core.Track, i: u64, over: bool) {
     let held = s.carry is .Some(c) && c.from == i
     if !over && !held { return v.text_box("l", core.format_clock(t.duration_ms), px(44.0), px(19.0), v.style(digits(13.0, FAINT, .Right))) }
-    let .Some(line) = s.aim_of_line(i) else { return }
+    let up = s.core.queue.upcoming(i + 1)
+    if i >= up.len() { return }
     v.stack("grip", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
         unseen(mut v, "b", "Drag to reorder", bare(), .Nothing)
-        v.on_drag { e => .Some(carry_msg(e, line, s.line_count())) }
+        v.on_drag { e => .Some(carry_msg(e, up[i], i, s.line_count())) }
         sign(mut v, look, "i", "grip", 44.0, 18.0, if held { TEXT } else { DIM })
         v.decorative()
     }
@@ -77,7 +77,7 @@ priv fn draw_line(mut v: ui.View<Msg>, look: Covers, s: State, idx: u32, i: u64)
         }
         draw_line_end(mut v, look, s, t, i, over)
     }
-    song_rolls(mut v, Aim { song: idx, line: .Some(i) }) { dy => .RightScroll(dy) }
+    song_rolls(mut v, Aim { item: .Song(idx), line: .Some(i) }) { dy => .RightScroll(dy) }
 }
 
 priv fn draw_queue_now(mut v: ui.View<Msg>, look: Covers, s: State) {

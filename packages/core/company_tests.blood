@@ -1,6 +1,6 @@
 namespace core
 
-priv fn songs(names: [str]) -> Vec<Track> { [Track { id: id.clone(), title: id.clone() } for id in names] }
+fn songs(names: [str]) -> Vec<Track> { [Track { id: id.clone(), title: id.clone() } for id in names] }
 
 priv fn playing_list(count: u64, at: u64) -> State {
     let s = State {}

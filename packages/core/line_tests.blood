@@ -102,6 +102,21 @@ test "songs put next stay next when shuffle is turned on and off" {
     assert q.current() == .Some(3u32) && q.upcoming(3) == [last, 7, 50] && q.order.len() == 9
 }
 
+test "a song put behind another one counts for the same part of the queue" {
+    for (line, then) in [(0u64, [7u32, 50, 2, 3, 5, 8]), (1, [50, 7, 2, 3, 5, 8]), (2, [50, 2, 7, 3, 5, 8]), (3, [50, 2, 3, 5, 8, 7])] {
+        let q = Queue {}
+        q.start([1, 2], 0)
+        q.append_radio([8])
+        q.play_next(50)
+        q.put_line(7, line)
+        q.extend([3])
+        q.enqueue(5)
+        assert ids_of(q) == then
+        q.toggle_shuffle()
+        assert q.upcoming(1) == [then[0]] && q.pinned == if line < 2 { 3 } else { 2 }
+    }
+}
+
 test "a played song put next leaves the rest of the list to shuffle" {
     let q = Queue { repeat: .All }
     q.start([1, 2, 3, 4, 5, 6, 7, 8], 7)
@@ -134,24 +149,25 @@ test "putting a song next gets it ready and neither stops nor changes what plays
 test "a menu about a song leaves the selection alone and does what was picked" {
     let s = listening()
     s.selected = 2
-    on(mut s, .OpenMenu { song: 3, line: .None })
+    on(mut s, .OpenMenu { item: .Song(3), line: .None })
     assert s.palette is .Some(p) && p.about == "d"
-    assert labels(s) == ["Play next", "Add to queue"]
+    assert labels(s) == ["Start radio", "Play next", "Add to queue"]
+    on(mut s, .PaletteMove(1))
     on(mut s, .PaletteAccept)
     assert s.palette is .None && s.selected == 2 && s.queue.peek() == .Some(3u32)
-    on(mut s, .OpenMenu { song: 1, line: .None })
+    on(mut s, .OpenMenu { item: .Song(1), line: .None })
     on(mut s, .CloseOverlay)
     assert s.palette is .None && s.queue.items.len() == 5
 }
 
 test "the menu of a line offers only what that line can do" {
     let s = listening()
-    on(mut s, .OpenMenu { song: 1, line: .Some(0) })
-    assert labels(s) == ["Move down", "Remove from queue"]
-    on(mut s, .OpenMenu { song: 2, line: .Some(1) })
-    assert labels(s) == ["Play next", "Move up", "Move down", "Remove from queue"]
-    on(mut s, .OpenMenu { song: 3, line: .Some(2) })
-    assert labels(s) == ["Play next", "Move up", "Remove from queue"]
+    on(mut s, .OpenMenu { item: .Song(1), line: .Some(0) })
+    assert labels(s) == ["Start radio", "Move down", "Remove from queue"]
+    on(mut s, .OpenMenu { item: .Song(2), line: .Some(1) })
+    assert labels(s) == ["Start radio", "Play next", "Move up", "Move down", "Remove from queue"]
+    on(mut s, .OpenMenu { item: .Song(3), line: .Some(2) })
+    assert labels(s) == ["Start radio", "Play next", "Move up", "Remove from queue"]
 }
 
 test "a line picked before the song changed is still the one that is moved or removed" {

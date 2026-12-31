@@ -38,6 +38,7 @@ pub enum Msg {
     Menu { aim: Aim, x: f32, y: f32 },
     MenuKey,
     LineMenu(u64),
+    NookMenu { nook: Nook, id: ui.Id },
     Carry(Carry),
     PutDown,
     LetLine,
@@ -97,6 +98,7 @@ pub struct State {
     pub slips: u64 = 0
     pub deck: Deck = Deck {}
     pub menu_at: Option<(f32, f32)> = .None
+    pub menu_from: Option<ui.Id> = .None
     pub carry: Option<Carry> = .None
 }
 
@@ -112,6 +114,10 @@ pub struct Thing {
 }
 
 pub fn State.sounding(s: State) -> bool { s.core.play.status == .Playing || s.core.play.status == .Loading }
+
+pub fn State.row_play(s: State, rows: Vec<u32>, i: u64) -> Play {
+    if s.core.page == .Search && i < rows.len() { .Radio(rows[i]) } else { .From { key: s.page_key(), tracks: rows.clone(), at: i } }
+}
 
 priv fn State.feed_key(s: State) -> str { if s.core.page == .Home { "home" } else { s.core.lib.mix.card.id.clone() } }
 

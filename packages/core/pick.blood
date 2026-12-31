@@ -33,7 +33,7 @@ fn open_card(mut s: State, move card: Card) {
 fn play_list_at(mut s: State, move tracks: Vec<u32>, at: u64) {
     if at >= tracks.len() { return }
     let first = tracks[at]
-    s.queue_from = ""
+    leave_queue(mut s)
     s.queue.start(move tracks, at)
     request_track_play(mut s, first)
     prefetch_upcoming(mut s)
@@ -70,9 +70,10 @@ pub fn on_cards(mut s: State, move msg: Msg) {
 }
 
 priv fn on_mix_loaded(mut s: State, id: str, move tracks: Vec<Track>) {
-    if s.lib.mix.card.id != id { return }
     let ids: Vec<u32> = []
     for t in move tracks { ids.push(s.lib.intern(move t)) }
+    add_loaded(mut s, id, ids)
+    if s.lib.mix.card.id != id { return }
     s.lib.mix.tracks = move ids
     s.lib.mix.loading = false
     s.clamp_selection()
@@ -81,6 +82,7 @@ priv fn on_mix_loaded(mut s: State, id: str, move tracks: Vec<Track>) {
 priv fn on_mix_more(mut s: State, id: str, move tracks: Vec<Track>) {
     let ids: Vec<u32> = []
     for t in move tracks { ids.push(s.lib.intern(move t)) }
+    add_more(mut s, id, ids)
     if s.lib.mix.card.id == id { for idx in ids { s.lib.mix.tracks.push(idx) } }
     if s.queue_from != id { return }
     s.queue.extend(ids)

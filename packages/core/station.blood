@@ -1,0 +1,139 @@
+namespace core
+
+priv const SONG_MARK: str = "RDAMVM"
+priv const EMPTY_PAGES_MOST: u64 = 3
+
+@derive(Eq)
+pub struct Station {
+    pub seed: str = ""
+    pub next: str = ""
+    pub asked: bool = false
+    pub opening: bool = false
+    pub empty_pages: u64 = 0
+}
+
+pub fn song_station(video_id: str) -> str { "$SONG_MARK$video_id" }
+
+pub fn station_song(seed: str) -> str {
+    if seed.starts_with(SONG_MARK) { seed[SONG_MARK.len()..seed.len()].clone() } else { "" }
+}
+
+priv fn is_radio_msg(msg: Msg) -> bool { msg is .StartRadio(_) | .RadioSelected | .RadioNow }
+
+fn is_station_msg(msg: Msg) -> bool { is_radio_msg(msg) || msg is .StationLoaded { .. } | .StationFailed { .. } }
+
+pub fn State.radio_replaces(s: State, msg: Msg) -> bool {
+    if msg is .StationLoaded { seed, tracks, .. } { return s.station.opening && s.awaits(seed) && !tracks.is_empty() }
+    if msg is .StartRadio(item) { return item is .Song(_) }
+    is_radio_msg(msg) && s.radio_item(msg) is .Some(.Song(_))
+}
+
+fn on_station(mut s: State, move msg: Msg) {
+    match move msg {
+        .StationLoaded { seed, tracks, next } => on_songs(mut s, seed, move tracks, move next)
+        .StationFailed { seed, detail } => on_silence(mut s, seed, move detail)
+        .StartRadio(item) => start_radio(mut s, move item)
+        other => if s.radio_item(other) is .Some(item) { start_radio(mut s, item) }
+    }
+}
+
+priv fn State.radio_item(s: State, msg: Msg) -> Option<Item> {
+    if msg is .RadioSelected { return s.aimed_item() }
+    let .Some(idx) = s.play.track else { return .None }
+    .Some(.Song(idx))
+}
+
+priv fn State.awaits(s: State, seed: str) -> bool { s.station.asked && s.station.seed == seed }
+
+fn State.aimed_item(s: State) -> Option<Item> {
+    if s.line_song() is .Some((_, song)) { .Some(.Song(song)) } else { s.selected_item() }
+}
+
+fn start_radio(mut s: State, move item: Item) {
+    match move item {
+        .Song(idx) => start_song_radio(mut s, idx)
+        .Card(card) => {
+            open_station(mut s, card.id)
+            s.station.opening = true
+            s.toast = "Starting a radio from ${card.title}"
+        }
+    }
+}
+
+priv fn start_song_radio(mut s: State, idx: u32) {
+    let .Some(t) = s.lib.tracks.get_view(idx.to_u64()) else { return }
+    let seed = song_station(t.id)
+    let keeps_on = s.play.track == .Some(idx) && s.play.status is .Playing | .Paused | .Loading
+    leave_queue(mut s)
+    s.queue.start([idx], 0)
+    open_station(mut s, seed)
+    if !keeps_on { request_track_play(mut s, idx) }
+}
+
+priv fn open_station(mut s: State, seed: str) {
+    s.station = Station { seed: seed.clone() }
+    ask_station(mut s)
+}
+
+priv fn ask_station(mut s: State) {
+    s.station.asked = true
+    s.asks.push(.FetchStation { seed: s.station.seed.clone(), next: s.station.next.clone() })
+}
+
+fn State.has_station(s: State) -> bool { !s.station.seed.is_empty() && !s.station.opening }
+
+fn leave_queue(mut s: State) {
+    s.queue_from = ""
+    s.adding = []
+    s.station = Station {}
+}
+
+fn give_up_station(mut s: State) { if s.has_station() && !s.station.asked { end_station(mut s) } }
+
+priv fn end_station(mut s: State) {
+    s.station = Station {}
+    if s.play.track is .Some(idx) && s.runs_out() { s.asks.push(.FetchNext { video_id: s.lib.tracks[idx.to_u64()].id.clone(), radio: true }) }
+}
+
+fn tune(mut s: State) { if s.has_station() && s.runs_out() && !s.station.asked { ask_station(mut s) } }
+
+priv fn on_songs(mut s: State, seed: str, move tracks: Vec<Track>, move next: str) {
+    if !s.awaits(seed) { return }
+    let ids: Vec<u32> = []
+    for t in move tracks { ids.push(s.lib.intern(move t)) }
+    if s.station.opening { return play_station(mut s, ids, next) }
+    s.station.asked = false
+    let before = s.queue.items.len()
+    s.queue.append_radio(ids)
+    s.station.empty_pages = if s.queue.items.len() > before { 0 } else { s.station.empty_pages + 1 }
+    go_on(mut s, next)
+}
+
+priv fn play_station(mut s: State, ids: Vec<u32>, next: str) {
+    let seed = s.station.seed.clone()
+    if ids.is_empty() { return on_silence(mut s, seed, "") }
+    leave_queue(mut s)
+    s.queue.start([ids[0]], 0)
+    s.queue.append_radio(ids)
+    s.station = Station { seed, next: next.clone() }
+    s.toast = ""
+    request_track_play(mut s, ids[0])
+    prefetch_upcoming(mut s)
+}
+
+priv fn go_on(mut s: State, next: str) {
+    s.station.next = next.clone()
+    if s.play.starved && s.queue.lines() > 0 { return step_queue(mut s, true, true) }
+    if next.is_empty() || s.station.empty_pages >= EMPTY_PAGES_MOST { return end_station(mut s) }
+    tune(mut s)
+    prefetch_upcoming(mut s)
+}
+
+priv fn on_silence(mut s: State, seed: str, move detail: str) {
+    if !s.awaits(seed) { return }
+    s.station.asked = false
+    if s.station.opening || s.station.next.is_empty() {
+        s.toast = if detail.is_empty() { "This radio would not start. Check your connection" } else { move detail }
+        end_station(mut s)
+    } else if s.play.starved { end_station(mut s) }
+}

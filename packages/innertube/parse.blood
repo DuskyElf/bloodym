@@ -175,7 +175,7 @@ priv fn parse_responsive_item(item: std.json.Cursor) -> Option<core.Track> {
     let title = flex_col_text(cols, 0)
     if title.is_empty() { return .None }
     let (artist, album, duration_ms) = parse_meta_line(flex_col_text(cols, 1))
-    .Some(core.Track { id, title, artist, album, duration_ms, cover_url: music_thumbnail(item, "thumbnail") })
+    .Some(core.Track { id, title, artist, album, duration_ms, cover_url: music_thumbnail(item, "thumbnail"), artist_id: column_link(cols, "UC"), album_id: column_link(cols, "MPRE") })
 }
 
 priv fn read_song_row(el: std.json.Cursor) -> Option<core.Track> {
@@ -225,7 +225,8 @@ fn parse_two_row_item(item: std.json.Cursor) -> Option<core.Track> {
     if title.is_empty() { return .None }
     let sub = if opt_obj(item, "subtitle") is .Some(s) { join_runs(s) } else { "" }
     let (artist, album, duration_ms) = parse_meta_line(sub)
-    .Some(core.Track { id, title, artist, album, duration_ms, cover_url: music_thumbnail(item, "thumbnailRenderer") })
+    let line = opt_obj(item, "subtitle")
+    .Some(core.Track { id, title, artist, album, duration_ms, cover_url: music_thumbnail(item, "thumbnailRenderer"), artist_id: linked_id(line, "UC"), album_id: linked_id(line, "MPRE") })
 }
 
 priv fn library_card_id(item: std.json.Cursor) -> str {
@@ -293,7 +294,8 @@ priv fn parse_panel_video(pv: std.json.Cursor) -> Option<core.Track> {
     let byline = if opt_obj(pv, "longBylineText") is .Some(b) { join_runs(b) } else { "" }
     let (artist, album, _) = parse_meta_line(byline)
     let len_txt = if opt_obj(pv, "lengthText") is .Some(l) { join_runs(l) } else { "" }
-    .Some(core.Track { id, title, artist, album, duration_ms: core.parse_duration_ms(len_txt), cover_url: last_thumbnail(pv) })
+    let line = opt_obj(pv, "longBylineText")
+    .Some(core.Track { id, title, artist, album, duration_ms: core.parse_duration_ms(len_txt), cover_url: last_thumbnail(pv), artist_id: linked_id(line, "UC"), album_id: linked_id(line, "MPRE") })
 }
 
 priv fn panel_video(el: std.json.Cursor) -> Option<std.json.Cursor> {
@@ -313,9 +315,13 @@ priv fn is_idle_panel(el: std.json.Cursor) -> bool {
 }
 
 priv fn parse_next_queue(queue: std.json.Cursor) -> Option<Vec<core.Track>> {
-    let tracks: Vec<core.Track> = []
-    let .Some(content) = opt_obj(queue, "content") else { return .Some(move tracks) }
+    let .Some(content) = opt_obj(queue, "content") else { return .Some([]) }
     let .Some(panel) = opt_obj(content, "playlistPanelRenderer") else { return .None }
+    parse_panel(panel)
+}
+
+priv fn parse_panel(panel: std.json.Cursor) -> Option<Vec<core.Track>> {
+    let tracks: Vec<core.Track> = []
     let .Some(cur) = opt_list(panel, "contents") else { return .None }
     let odd = false
     while ((try cur.next_elem()).ok() ?? .None) is .Some(el) {
@@ -348,6 +354,40 @@ pub fn parse_next(raw: [u8]) -> Option<NextResult> {
     while ((try cur.next_elem()).ok() ?? .None) is .Some(el) { next.read_tab(el) }
     if next.queue_broken && next.lyrics_browse_id.is_empty() { return .None }
     .Some(move next)
+}
+
+priv fn first_panel(root: std.json.Cursor) -> Option<std.json.Cursor> {
+    if reach_in(root, "continuationContents.playlistPanelContinuation") is .Some(panel) { return .Some(panel) }
+    let .Some(tabs) = reach_in(root, "contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer.tabs") else { return .None }
+    first_in(tabs, "tabRenderer.content.musicQueueRenderer.content.playlistPanelRenderer")
+}
+
+pub fn parse_station(raw: [u8]) -> Option<StationPage> {
+    let .Some(root) = document(raw) else { return .None }
+    let .Some(panel) = first_panel(root) else { return .None }
+    let .Some(tracks) = parse_panel(panel) else { return .None }
+    let next = if opt_list(panel, "continuations") is .Some(list) && first_in(list, "nextRadioContinuationData") is .Some(more) { read_str(more, "continuation") } else { "" }
+    .Some(StationPage { tracks, next })
+}
+
+fn linked_id(text: Option<std.json.Cursor>, mark: str) -> str {
+    let .Some(at) = text else { return "" }
+    let .Some(cur) = opt_list(at, "runs") else { return "" }
+    while ((try cur.next_elem()).ok() ?? .None) is .Some(run) {
+        let id = text_in(run, "navigationEndpoint.browseEndpoint", "browseId")
+        if id.starts_with(mark) { return id }
+    }
+    ""
+}
+
+priv fn flex_col(cols: std.json.Cursor, idx: u64) -> Option<std.json.Cursor> {
+    let .Some(el) = (try cols.index(idx)).ok() else { return .None }
+    reach_in(el, "musicResponsiveListItemFlexColumnRenderer.text")
+}
+
+priv fn column_link(cols: std.json.Cursor, mark: str) -> str {
+    let first = linked_id(flex_col(cols, 1), mark)
+    if first.is_empty() { linked_id(flex_col(cols, 2), mark) } else { first }
 }
 
 priv fn parse_lyric_line(el: std.json.Cursor) -> Option<core.LyricLine> {

@@ -12,9 +12,11 @@ pub fn flush_effects(mut s: core.State, l: lanes.Lanes) {
     for order in move orders { l.order(move order) }
 }
 
+priv fn opened_mix(s: core.State) -> str { if s.page == .Mix { s.lib.mix.card.id.clone() } else { "" } }
+
 pub fn heed(mut s: core.State, move msg: core.Msg, l: lanes.Lanes) {
-    let was = s.page
+    let was = opened_mix(s)
     core.on(mut s, move msg)
-    if was != .Mix && s.page == .Mix && s.lib.mix.loading { l.take(.Mix { id: s.lib.mix.card.id.clone() }) }
+    if was != opened_mix(s) && s.page == .Mix && s.lib.mix.loading { l.take(.Mix { id: s.lib.mix.card.id.clone() }) }
     flush_effects(mut s, l)
 }

@@ -72,6 +72,13 @@ priv fn run_next(id: str, radio: bool, lyric_ids: std.sync.Shared<std.sync.Mutex
     }
 }
 
+priv fn run_station(account: innertube.Account, seed: str, next: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock } {
+    match try innertube.fetch_station(account, seed, next) {
+        .Ok(page) => [.StationLoaded { seed: seed.clone(), tracks: page.tracks.clone(), next: page.next.clone() }]
+        .Err(e) => [.StationFailed { seed: seed.clone(), detail: e.explain("") }]
+    }
+}
+
 pub fn stream_worker(lock: innertube.Lock, lane: innertube.StreamQueue, greet: bool, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.JscUnlock, innertube.SixLine, Front } {
     let desk = innertube.Desk { lock: lock.clone() }
     if greet { lane.greet(mut desk) }
@@ -182,6 +189,7 @@ priv fn Shelfman.take(mut k: Shelfman, call: Call, lyric_ids: std.sync.Shared<st
     match call {
         .Core(.LoadHome { mood }) => k.home.open(mood)
         .Core(.FetchNext { video_id, radio }) => run_next(video_id, radio, lyric_ids)
+        .Core(.FetchStation { seed, next }) => run_station(k.home.account, seed, next)
         .Session(account) => k.seat(account)
         _ => []
     }

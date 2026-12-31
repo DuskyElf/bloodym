@@ -1,19 +1,62 @@
 namespace gui
 
-@derive(Copy, Eq)
-pub struct Aim { pub song: u32, pub line: Option<u64> = .None }
+@derive(Eq)
+pub struct Aim { pub item: core.Item, pub line: Option<u64> = .None }
 
 @derive(Copy, Eq)
 pub struct Carry { pub song: u32, pub from: u64, pub to: u64 }
 
+@derive(Copy, Eq)
+pub enum Nook {
+    Side { at: u64 },
+    Rack { i: u64, col: u64, row: u64 },
+}
+
+pub fn State.nook_aim(s: State, nook: Nook) -> Option<Aim> {
+    match nook {
+        .Side { at } => s.side_row_aim(at)
+        .Rack { i, col, row } => {
+            let shelf = s.shelf(i)
+            let .Some(at) = s.reel(shelf.shape, shelf.items.len()).item(col, row) else { return .None }
+            .Some(Aim { item: shelf.items[at].clone() })
+        }
+    }
+}
+
+pub fn State.nook_place(s: State, nook: Nook) -> (f32, f32) {
+    match nook {
+        .Side { at } => (s.side_w() * 0.5, s.side_top() + (at.to_f32() + 0.5) * SIDE_ROW - s.side_off)
+        .Rack { i, col, row } => {
+            let shelf = s.shelf(i)
+            let r = s.reel(shelf.shape, shelf.items.len())
+            let key = if s.core.page == .Search { "$FOUND$i" } else { "$i" }
+            let across = (col.to_f32() - s.slide_of(key, r)) * r.step() + r.cell_w * 0.5
+            (s.side_w() + MARGIN + across, s.rack_top(i) + RACK_HEAD + (row.to_f32() + 0.5) * r.cell_h - s.off)
+        }
+    }
+}
+
+priv fn State.rack_top(s: State, i: u64) -> f32 {
+    let page = s.page(s.rows().len())
+    if s.core.page == .Search && i == 0 { return page.hero }
+    let top = page.top_of_row(page.rows)
+    for k in 0..(if s.core.page == .Search { i - 1 } else { i }) { top += page.racks[k] }
+    top
+}
+
+priv fn State.side_row_aim(s: State, i: u64) -> Option<Aim> {
+    let things = s.library_things()
+    if i < things.len() && things[i].open is .Open(card) { .Some(Aim { item: .Card(card.clone()) }) } else { .None }
+}
+
 pub fn State.now_aim(s: State) -> Option<Aim> {
     let .Some(song) = s.core.play.track else { return .None }
-    .Some(Aim { song })
+    .Some(Aim { item: .Song(song) })
 }
 
 pub fn State.aim_of_line(s: State, line: u64) -> Option<Aim> {
     let up = s.core.queue.upcoming(line + 1)
-    if line < up.len() { .Some(Aim { song: up[line], line: .Some(line) }) } else { .None }
+    if line < up.len() { .Some(Aim { item: .Song(up[line]), line: .Some(line) }) } else { .None }
 }
 
 pub fn Reel.item_at(r: Reel, off: f32, x: f32, y: f32) -> Option<u64> {
@@ -26,7 +69,7 @@ pub fn Reel.item_at(r: Reel, off: f32, x: f32, y: f32) -> Option<u64> {
 
 pub fn State.picked_aim(s: State) -> Option<Aim> {
     let rows = s.rows()
-    if s.picked && s.core.selected < rows.len() { .Some(Aim { song: rows[s.core.selected] }) } else { s.now_aim() }
+    if s.picked && s.core.selected < rows.len() { .Some(Aim { item: .Song(rows[s.core.selected]) }) } else { s.now_aim() }
 }
 
 pub fn State.picked_place(s: State) -> (f32, f32) {

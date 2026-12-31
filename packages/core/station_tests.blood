@@ -1,0 +1,153 @@
+namespace core
+
+priv fn ahead(s: State) -> Vec<str> { [s.lib.tracks[i.to_u64()].id.clone() for i in s.queue.upcoming(99)] }
+
+priv fn stations(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for ask in s.asks { if ask is .FetchStation { seed, next } { out.push("$seed/$next") } }
+    out
+}
+
+priv fn similar_asks(s: State) -> u64 {
+    let n = 0u64
+    for ask in s.asks { if ask is .FetchNext { radio, .. } && radio { n += 1 } }
+    n
+}
+
+priv fn hearing(names: [str]) -> State {
+    let s = State {}
+    let ids = [s.lib.intern(Track { id: id.clone(), title: id.clone() }) for id in names]
+    on(mut s, .PlayListAt { tracks: ids, at: 0 })
+    on(mut s, .StreamResolved { track_idx: 0, video_id: names[0].clone(), info: StreamInfo { url: "u" } })
+    on(mut s, .AudioTick { take: s.play.take, status: .Playing, pos_ms: 9_000, dur_ms: 90_000 })
+    s.asks = []
+    s
+}
+
+priv fn answer(mut s: State, seed: str, names: [str], next: str) { on(mut s, .StationLoaded { seed: seed.clone(), tracks: songs(names), next: next.clone() }) }
+
+test "a radio from the song that plays keeps it playing and puts similar songs after it" {
+    let s = hearing(["a", "b", "c"])
+    let take = s.play.take
+    on(mut s, .RadioNow)
+    assert stations(s) == ["RDAMVMa/"] && ahead(s).is_empty()
+    answer(mut s, "RDAMVMa", ["a", "r1", "r2", "r3", "r4", "r5", "r6"], "p2")
+    assert s.now_id() == "a" && s.play.take == take && s.play.status == .Playing && s.play.pos_ms == 9_000
+    assert ahead(s) == ["r1", "r2", "r3", "r4", "r5", "r6"] && stations(s).len() == 1
+}
+
+test "a radio from another song plays that song at once" {
+    let s = hearing(["a", "b", "c"])
+    on(mut s, .StartRadio(.Song(2)))
+    assert s.now_id() == "c" && stations(s) == ["RDAMVMc/"] && similar_asks(s) == 0
+}
+
+test "a radio asks for more before it ends, once at a time, and never plays a song again" {
+    let s = hearing(["a"])
+    on(mut s, .RadioNow)
+    answer(mut s, "RDAMVMa", ["a", "r1", "r2", "r3", "r4", "r5", "r6"], "p2")
+    s.asks = []
+    on(mut s, .Next)
+    assert stations(s).is_empty()
+    on(mut s, .Next)
+    on(mut s, .Next)
+    assert stations(s) == ["RDAMVMa/p2"] && similar_asks(s) == 0
+    answer(mut s, "RDAMVMa", ["r1", "r5", "n1", "a", "n2", "n3"], "p3")
+    assert ahead(s) == ["r4", "r5", "r6", "n1", "n2", "n3"]
+}
+
+test "a radio that only repeats itself is asked three times and then gives way to songs like the last one" {
+    let s = hearing(["a"])
+    on(mut s, .RadioNow)
+    answer(mut s, "RDAMVMa", ["a", "r1"], "p1")
+    for i in 0u64..5 { answer(mut s, "RDAMVMa", ["a", "r1"], "q$i") }
+    assert stations(s).len() == 4 && similar_asks(s) == 1 && s.station.seed.is_empty()
+}
+
+test "a page that fails to come does not stop the music and is asked for again with the next song" {
+    let s = hearing(["a"])
+    on(mut s, .RadioNow)
+    answer(mut s, "RDAMVMa", ["a", "r1", "r2", "r3"], "p2")
+    s.asks = []
+    on(mut s, .StationFailed { seed: "RDAMVMa", detail: "offline" })
+    assert s.toast != "offline" && s.play.status == .Playing && stations(s).is_empty()
+    on(mut s, .Next)
+    assert s.now_id() == "r1" && stations(s) == ["RDAMVMa/p2"]
+}
+
+test "a radio that never starts says why and leaves the music as it was" {
+    let s = hearing(["a", "b"])
+    on(mut s, .StartRadio(.Card(Card { id: "UC1", title: "Kitehouse" })))
+    assert s.toast == "Starting a radio from Kitehouse" && ahead(s) == ["b"]
+    on(mut s, .StationFailed { seed: "UC1", detail: "" })
+    assert s.toast.contains("would not start") && s.now_id() == "a" && s.play.status == .Playing && ahead(s) == ["b"]
+}
+
+test "the radio of a card starts once its songs are here, and an answer that came too late is dropped" {
+    let s = hearing(["a", "b"])
+    on(mut s, .StartRadio(.Card(Card { id: "PL1", title: "One" })))
+    on(mut s, .StartRadio(.Card(Card { id: "PL2", title: "Two" })))
+    answer(mut s, "PL1", ["x", "y"], "")
+    assert s.now_id() == "a"
+    answer(mut s, "PL2", ["r1", "r2", "r3", "r4", "r5", "r6", "r7"], "p2")
+    assert s.now_id() == "r1" && ahead(s).len() == 6
+    on(mut s, .PlayTrack(1))
+    answer(mut s, "PL2", ["z"], "p3")
+    assert s.now_id() == "b" && ahead(s).is_empty()
+}
+
+test "a song chosen in the search is followed by songs like it, not by the other results" {
+    let s = State {}
+    on(mut s, .SearchInput("q"))
+    on(mut s, .SearchLoaded { query: "q", tracks: songs(["a", "b", "c"]) })
+    s.page = .Search
+    on(mut s, .PlayIndexInPage(1))
+    assert s.now_id() == "b" && ahead(s).is_empty() && stations(s) == ["RDAMVMb/"]
+}
+
+test "a list is added whole, later pages behind the earlier ones, next or at the end" {
+    for next in [true, false] {
+        let s = hearing(["a", "b"])
+        on(mut s, .AddCard { card: Card { id: "PL1", title: "One" }, next })
+        assert s.asks.contains(.LoadMix { id: "PL1" })
+        on(mut s, .MixLoaded { id: "PL1", tracks: songs(["x", "y"]) })
+        assert s.toast == if next { "2 songs play next" } else { "2 songs added to queue" }
+        on(mut s, .MixMore { id: "PL1", tracks: songs(["z"]) })
+        let whole = if next { ["x", "y", "z", "b"] } else { ["b", "x", "y", "z"] }
+        assert ahead(s) == whole && s.page != .Mix
+        on(mut s, .MixLoaded { id: "PL1", tracks: songs(["x", "y", "z"]) })
+        assert ahead(s) == whole
+    }
+}
+
+priv fn names(s: State) -> Vec<str> { if s.palette is .Some(p) { [h.label.clone() for h in p.found] } else { [] } }
+
+test "a menu offers only what its song or card has" {
+    let s = hearing(["a"])
+    on(mut s, .OpenMenu { item: .Song(0), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue"]
+    let _ = s.lib.intern(Track { id: "a", artist: "Kitehouse", artist_id: "UC1", album: "Dusk", album_id: "MPREb_1" })
+    on(mut s, .OpenMenu { item: .Song(0), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue", "Go to artist", "Go to album"]
+    on(mut s, .OpenCard(Card { id: "MPREb_1", title: "Dusk" }))
+    on(mut s, .OpenMenu { item: .Song(0), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue", "Go to artist"]
+    on(mut s, .OpenMenu { item: .Card(Card { id: "UC1" }), line: .None })
+    assert names(s) == ["Start radio"]
+    on(mut s, .OpenMenu { item: .Card(Card { id: "MPREb_1" }), line: .None })
+    assert names(s) == ["Start radio", "Play next", "Add to queue"]
+}
+
+test "a radio whose pages never come gives way to similar songs when its last song is over" {
+    let s = hearing(["a"])
+    on(mut s, .RadioNow)
+    answer(mut s, "RDAMVMa", ["a", "r1"], "p2")
+    on(mut s, .StationFailed { seed: "RDAMVMa", detail: "offline" })
+    on(mut s, .Next)
+    on(mut s, .StationFailed { seed: "RDAMVMa", detail: "offline" })
+    assert similar_asks(s) == 0
+    on(mut s, .Next)
+    assert s.play.status == .Stopped && similar_asks(s) == 1 && s.station.seed.is_empty()
+    on(mut s, .NextLoaded { video_id: "r1", tracks: songs(["r1", "n1"]) })
+    assert s.now_id() == "n1" && s.play.status == .Loading
+}

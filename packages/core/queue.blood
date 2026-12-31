@@ -92,11 +92,15 @@ priv fn Queue.behind(q: Queue, at: u64, tail: u64) -> u64 {
     if q.shuffle { q.items.len() - std.num.min(tail, q.items.len()) } else { at }
 }
 
-pub fn Queue.play_next(mut q: Queue, id: u32) {
-    let at = q.first_line()
-    let item = if q.current() is .None { at } else { q.order[q.cursor] + 1 }
+pub fn Queue.play_next(mut q: Queue, id: u32) { q.put_line(id, 0) }
+
+pub fn Queue.put_line(mut q: Queue, id: u32, line: u64) {
+    q.pass_tail()
+    let at = std.num.min(q.first_line() + line, q.order.len())
+    let item = if at == 0 { 0 } else { q.order[at - 1] + 1 }
+    let part = if at == q.first_line() { Part.Next } else { q.part_at(at - 1) }
     q.slip_in(id, at, item)
-    q.count_in(.Next)
+    q.count_in(part)
 }
 
 pub fn Queue.enqueue(mut q: Queue, id: u32) {
