@@ -29,6 +29,21 @@ priv fn draw_setting(mut v: tui.View<core.Msg>, name: str, value: str, on: bool)
 
 priv fn draw_switch(mut v: tui.View<core.Msg>, name: str, on: bool) { draw_setting(mut v, name, core.on_or_off(on), on) }
 
+priv const METER: [str; 8] = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+
+pub fn eq_meter(bands: Vec<core.EqBand>) -> str {
+    let marks = [METER[((std.num.clamp(b.gain.to_i32(), -120, 120) + 120) * 8 / 241).to_u64()].clone() for b in bands]
+    std.text.join(marks, " ")
+}
+
+priv fn draw_eq_state(mut v: tui.View<core.Msg>, a: core.AudioSettings) {
+    let bands = a.active_bands()
+    let preamp = core.eq_preamp_tenths(bands)
+    draw_setting(mut v, "EQ", a.eq.label(), a.eq != .Flat)
+    if preamp != 0 { v.text("Preamp: ${core.format_db_tenths(preamp)} dB", tui.TextOptions { foreground: c_dim() }) }
+    v.text(eq_meter(bands), tui.TextOptions { foreground: if a.eq == .Flat { c_faint() } else { c_bright() } })
+}
+
 priv fn draw_audio_drawer(mut v: tui.View<core.Msg>, s: core.State) {
     v.text("SOUND", tui.TextOptions { foreground: c_blood(), bold: true })
     v.spacer(.Fill, .Fixed { cells: 1 })
@@ -38,7 +53,7 @@ priv fn draw_audio_drawer(mut v: tui.View<core.Msg>, s: core.State) {
     v.spacer(.Fill, .Fixed { cells: 1 })
     draw_switch(mut v, "Normalization", s.audio.normalize)
     draw_switch(mut v, "Limiter", s.audio.limiter)
-    draw_setting(mut v, "EQ", s.audio.eq.label(), s.audio.eq != .Flat)
+    draw_eq_state(mut v, s.audio)
     draw_setting(mut v, "Crossfeed", s.audio.crossfeed.label(), s.audio.crossfeed != .Off)
     v.spacer(.Fill, .Fixed { cells: 1 })
     v.text("Press Ctrl+K to change audio settings", tui.TextOptions { foreground: c_faint(), wrap: true })

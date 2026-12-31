@@ -493,6 +493,36 @@ static void sound_settings_apply_while_playing(void) {
     hear_change(BYM_EQ_FLAT, BYM_XFEED_CMOY);
 }
 
+static void set_boost(BymEngine *e, int32_t gain_tenths, int32_t count) {
+    int32_t packed[BYM_EQ_BANDS * 4] = { BYM_BAND_LOW_SHELF, 100, gain_tenths, 70 };
+    bym_set_eq_bands(e, packed, count);
+}
+
+static void custom_bands_apply_while_playing(void) {
+    BymEngine *e = load_gated(tone, 3, 0);
+    int32_t before = (int32_t)fake.kept;
+    set_boost(e, 60, BYM_EQ_BANDS);
+    bym_set_audio(e, 1, 1, BYM_EQ_CUSTOM, BYM_XFEED_OFF);
+    raise_signal(&released);
+    for (int32_t i = 0; i < 200; i++) set_boost(e, 60 + i % 60, BYM_EQ_BANDS);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    assert(fake.kept == TONE_FRAMES && fake.opens == 1 && fake.flushes == 0);
+    expect_samples(0, 0, before, 1.0f);
+    assert(differs_after(before) > TONE_FRAMES / 2);
+}
+
+static void malformed_bands_are_ignored(void) {
+    reset_fake();
+    BymEngine *e = engine_at_full_volume();
+    set_boost(e, 120, BYM_EQ_BANDS - 1);
+    bym_set_eq_bands(e, NULL, BYM_EQ_BANDS);
+    set_boost(NULL, 120, BYM_EQ_BANDS);
+    bym_set_audio(e, 1, 1, BYM_EQ_CUSTOM, BYM_XFEED_OFF);
+    assert(bym_load(e, tone, "") == 0);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    expect_samples(0, 0, TONE_FRAMES, 1.0f);
+}
+
 static void a_next_song_at_another_rate_follows_on_a_new_sink(void) {
     reset_fake();
     fake.device_rate = 0;
@@ -525,6 +555,8 @@ static void check_sound(void) {
     a_loud_song_is_turned_down_only_when_normalizing();
     a_loud_next_song_is_turned_down_without_a_gap();
     sound_settings_apply_while_playing();
+    custom_bands_apply_while_playing();
+    malformed_bands_are_ignored();
 }
 
 static void a_lost_device_reopens_and_replays(void) {

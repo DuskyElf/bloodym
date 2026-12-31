@@ -1,0 +1,272 @@
+namespace core
+
+pub const EQ_BAND_COUNT: u64 = 10
+priv const EQ_RATE_HZ: f64 = 48000.0
+priv const CURVE_FROM_HZ: f64 = 20.0
+priv const CURVE_SPAN: f64 = 1000.0
+priv const PREAMP_FROM_HZ: f64 = 5.0
+priv const PREAMP_SPAN: f64 = 4800.0
+priv const PREAMP_POINTS: u64 = 512
+priv const IMPORT_Q: f64 = 0.7
+
+priv const PRESET_BANDS: [[(EqShape, u32, i16, u16); 10]; 7] = [
+    [
+        (.LowShelf, 32, 0, 70), (.Peak, 64, 0, 141), (.Peak, 125, 0, 141), (.Peak, 250, 0, 141), (.Peak, 500, 0, 141),
+        (.Peak, 1000, 0, 141), (.Peak, 2000, 0, 141), (.Peak, 4000, 0, 141), (.Peak, 8000, 0, 141), (.HighShelf, 16000, 0, 70),
+    ],
+    [
+        (.Peak, 35, 8, 100), (.LowShelf, 90, 35, 70), (.Peak, 180, -8, 80), (.Peak, 450, -4, 100), (.Peak, 1000, 2, 100),
+        (.Peak, 1800, 6, 120), (.Peak, 2900, 16, 110), (.Peak, 4500, 8, 140), (.Peak, 6500, -5, 200), (.HighShelf, 9500, 14, 70),
+    ],
+    [
+        (.Peak, 60, 8, 100), (.LowShelf, 120, 40, 70), (.Peak, 220, 10, 80), (.Peak, 400, 4, 100), (.Peak, 900, -2, 100),
+        (.Peak, 1800, -6, 100), (.Peak, 3000, -14, 90), (.Peak, 4800, -12, 120), (.Peak, 7000, -10, 150), (.HighShelf, 9000, -20, 70),
+    ],
+    [
+        (.Peak, 45, -15, 90), (.LowShelf, 90, -30, 70), (.Peak, 200, -12, 90), (.Peak, 350, -8, 100), (.Peak, 900, 5, 100),
+        (.Peak, 1600, 16, 100), (.Peak, 2600, 24, 90), (.Peak, 3800, 16, 120), (.Peak, 6800, -8, 250), (.HighShelf, 9500, 6, 70),
+    ],
+    [
+        (.Peak, 75, 33, 105), (.LowShelf, 105, -12, 70), (.Peak, 302, -17, 51), (.Peak, 314, 4, 361), (.Peak, 428, -6, 423),
+        (.Peak, 978, 4, 491), (.Peak, 2374, 31, 232), (.Peak, 5218, 25, 296), (.Peak, 6854, -6, 600), (.HighShelf, 10000, -2, 70),
+    ],
+    [
+        (.Peak, 56, 12, 119), (.LowShelf, 105, -42, 70), (.Peak, 143, -52, 110), (.Peak, 407, 17, 314), (.Peak, 576, -12, 355),
+        (.Peak, 1007, 10, 341), (.Peak, 2289, 61, 157), (.Peak, 5144, -32, 600), (.Peak, 6715, 30, 599), (.HighShelf, 10000, -10, 70),
+    ],
+    [
+        (.Peak, 37, 7, 396), (.LowShelf, 105, 64, 70), (.Peak, 118, -31, 50), (.Peak, 587, 4, 119), (.Peak, 1227, -12, 253),
+        (.Peak, 2055, 12, 323), (.Peak, 3169, -17, 389), (.Peak, 5332, -11, 575), (.Peak, 8800, 51, 142), (.HighShelf, 10000, -21, 70),
+    ],
+]
+
+pub fn EqBand.clamped(b: EqBand) -> EqBand {
+    EqBand {
+        shape: b.shape
+        hz: std.num.clamp(b.hz, 20, 20000)
+        gain: std.num.clamp(b.gain, -120, 120)
+        q: std.num.clamp(b.q, 30, 1000)
+    }
+}
+
+pub fn flat_eq_bands() -> Vec<EqBand> { preset_eq_bands(.Flat) }
+
+pub fn preset_eq_bands(preset: EqPreset) -> Vec<EqBand> {
+    let at = if preset == .Custom { 0 } else { preset.code().to_u64() }
+    [EqBand { shape: row.0, hz: row.1, gain: row.2, q: row.3 } for row in PRESET_BANDS[at]]
+}
+
+pub fn AudioSettings.active_bands(a: AudioSettings) -> Vec<EqBand> {
+    if a.eq != .Custom { return preset_eq_bands(a.eq) }
+    if a.custom_eq.len() != EQ_BAND_COUNT { return flat_eq_bands() }
+    [b.clamped() for b in a.custom_eq]
+}
+
+pub fn AudioSettings.packed_eq_bands(a: AudioSettings) -> [i32; 40] {
+    let out: [i32; 40] = [0; 40]
+    let bands = a.active_bands()
+    for i in 0..bands.len() {
+        let b = bands[i]
+        out[i * 4] = b.shape.code()
+        out[i * 4 + 1] = b.hz.to_i32()
+        out[i * 4 + 2] = b.gain.to_i32()
+        out[i * 4 + 3] = b.q.to_i32()
+    }
+    out
+}
+
+priv fn kilo_text(hz: u32) -> str {
+    let tenths = (hz + 50) / 100
+    if tenths % 10 == 0 { "${tenths / 10}" } else { "${tenths / 10}.${tenths % 10}" }
+}
+
+pub fn format_hz_short(hz: u32) -> str { if hz < 1000 { "$hz" } else { "${kilo_text(hz)}k" } }
+
+pub fn format_hz(hz: u32) -> str { "$hz Hz" }
+
+pub fn format_db_tenths(tenths: i16) -> str {
+    let text = std.text.fmt_f64_fixed(tenths.to_f64() / 10.0, 1)
+    if tenths > 0 { "+$text" } else { text }
+}
+
+pub fn format_q_centi(q: u16) -> str { std.text.fmt_f64_fixed(q.to_f64() / 100.0, 2) }
+
+@derive(Copy)
+priv struct ScanPoly {
+    n0: f64
+    n1: f64
+    n2: f64
+    d0: f64
+    d1: f64
+    d2: f64
+}
+
+@derive(Eq)
+pub struct EqPlot {
+    pub preamp: i16 = 0
+    pub freqs: Vec<f32> = []
+    pub curve: Vec<f32> = []
+    pub marks: Vec<f32> = []
+}
+
+priv fn poly_of(b: [f64; 3], a: [f64; 3]) -> ScanPoly {
+    let bs = b[0] + b[1] + b[2]
+    let as_ = a[0] + a[1] + a[2]
+    ScanPoly {
+        n0: bs * bs
+        n1: -4.0 * (b[0] * b[1] + 4.0 * b[0] * b[2] + b[1] * b[2])
+        n2: 16.0 * b[0] * b[2]
+        d0: as_ * as_
+        d1: -4.0 * (a[0] * a[1] + 4.0 * a[0] * a[2] + a[1] * a[2])
+        d2: 16.0 * a[0] * a[2]
+    }
+}
+
+priv fn peaking(amp: f64, cosine: f64, alpha: f64) -> ScanPoly {
+    poly_of([1.0 + alpha * amp, -2.0 * cosine, 1.0 - alpha * amp], [1.0 + alpha / amp, -2.0 * cosine, 1.0 - alpha / amp])
+}
+
+priv fn shelving(amp: f64, cosine: f64, alpha: f64, side: f64) -> ScanPoly {
+    let c = side * cosine
+    let slope = 2.0 * amp.sqrt() * alpha
+    let up = amp + 1.0
+    let down = amp - 1.0
+    let b: [f64; 3] = [amp * (up - down * c + slope), side * 2.0 * amp * (down - up * c), amp * (up - down * c - slope)]
+    let a: [f64; 3] = [up + down * c + slope, side * -2.0 * (down + up * c), up + down * c - slope]
+    poly_of(b, a)
+}
+
+priv fn angle(hz: f64) -> f64 { 2.0 * std.f64.PI * hz / EQ_RATE_HZ }
+
+priv fn EqBand.design(raw: EqBand) -> ScanPoly {
+    let b = raw.clamped()
+    let w = angle(b.hz.to_f64())
+    let amp = std.f64.pow(10.0, b.gain.to_f64() / 400.0)
+    let alpha = w.sin() / (b.q.to_f64() / 50.0)
+    match b.shape {
+        .LowShelf => shelving(amp, w.cos(), alpha, 1.0)
+        .Peak => peaking(amp, w.cos(), alpha)
+        .HighShelf => shelving(amp, w.cos(), alpha, -1.0)
+    }
+}
+
+priv fn active_polys(bands: Vec<EqBand>) -> Vec<ScanPoly> {
+    [b.design() for b in bands if b.gain != 0]
+}
+
+priv fn response_sq(polys: Vec<ScanPoly>, w: f64) -> f64 {
+    let phi = (0.5 * w).sin()
+    let s = phi * phi
+    let total = 1.0f64
+    for p in polys {
+        let num = p.n0 + s * (p.n1 + s * p.n2)
+        let den = p.d0 + s * (p.d1 + s * p.d2)
+        total *= num / den
+    }
+    total
+}
+
+priv fn scan_curve(bands: Vec<EqBand>, from_hz: f64, span: f64, points: u64) -> Vec<f32> {
+    let polys = active_polys(bands)
+    if polys.is_empty() { return Vec.filled(points, 0.0f32) }
+    let w = angle(from_hz)
+    let step = std.f64.pow(span, 1.0 / (std.num.max(points, 2) - 1).to_f64())
+    let out: Vec<f32> = Vec.with_capacity(points)
+    for _ in 0..points {
+        out.push((10.0 * response_sq(polys, w).log10()).to_f32())
+        w *= step
+    }
+    out
+}
+
+priv fn eval_freqs(polys: Vec<ScanPoly>, freqs: Vec<f32>) -> Vec<f32> {
+    if polys.is_empty() { return Vec.filled(freqs.len(), 0.0f32) }
+    [
+        (10.0 * response_sq(polys, angle(std.f64.clamp(hz.to_f64(), 5.0, EQ_RATE_HZ * 0.49))).log10()).to_f32()
+        for hz in freqs
+    ]
+}
+
+priv fn preamp_from_polys(polys: Vec<ScanPoly>) -> i16 {
+    if polys.is_empty() { return 0 }
+    let w = angle(PREAMP_FROM_HZ)
+    let step = std.f64.pow(PREAMP_SPAN, 1.0 / (PREAMP_POINTS - 1).to_f64())
+    let peak = 1.0f64
+    for _ in 0..PREAMP_POINTS {
+        let sq = response_sq(polys, w)
+        if sq > peak { peak = sq }
+        w *= step
+    }
+    -(100.0 * peak.log10()).round().to_i16()
+}
+
+pub fn eq_curve_db(bands: Vec<EqBand>, points: u64) -> Vec<f32> {
+    scan_curve(bands, CURVE_FROM_HZ, CURVE_SPAN, points)
+}
+
+pub fn eq_response_at(bands: Vec<EqBand>, freqs: Vec<f32>) -> Vec<f32> {
+    eval_freqs(active_polys(bands), freqs)
+}
+
+pub fn eq_preamp_tenths(bands: Vec<EqBand>) -> i16 {
+    preamp_from_polys(active_polys(bands))
+}
+
+pub fn build_eq_plot(bands: Vec<EqBand>, move freqs: Vec<f32>) -> EqPlot {
+    let polys = active_polys(bands)
+    let curve = eval_freqs(polys, freqs)
+    let marks = eval_freqs(polys, [b.hz.to_f32() for b in bands])
+    EqPlot { preamp: preamp_from_polys(polys), freqs, curve, marks }
+}
+
+priv fn shape_named(word: str) -> Option<EqShape> {
+    match word {
+        "pk" | "peak" => .Some(.Peak)
+        "ls" | "lsc" | "low_shelf" => .Some(.LowShelf)
+        "hs" | "hsc" | "high_shelf" => .Some(.HighShelf)
+        _ => .None
+    }
+}
+
+priv fn word_after(words: Vec<str>, name: str) -> Option<str> {
+    for i in 1..words.len() { if words[i - 1] == name { return .Some(words[i].clone()) } }
+    .None
+}
+
+priv fn number_after(words: Vec<str>, name: str) -> Option<f64> {
+    let .Some(word) = word_after(words, name) else { return .None }
+    (try std.num.parse_f64(word)).ok()
+}
+
+priv fn parse_filter(text: str) -> Option<EqBand> {
+    let words = std.text.split_whitespace(text)
+    let .Some(kind) = word_after(words, "on") else { return .None }
+    let .Some(shape) = shape_named(kind) else { return .None }
+    let .Some(hz) = number_after(words, "fc") else { return .None }
+    let .Some(gain) = number_after(words, "gain") else { return .None }
+    let q = number_after(words, "q") ?? IMPORT_Q
+    .Some(EqBand {
+        shape
+        hz: hz.round().to_u32()
+        gain: (gain * 10.0).round().to_i16()
+        q: (q * 100.0).round().to_u16()
+    }.clamped())
+}
+
+priv fn pad_bands(mut bands: Vec<EqBand>) {
+    let flat = flat_eq_bands()
+    for i in bands.len()..EQ_BAND_COUNT { bands.push(EqBand { hz: flat[i].hz }) }
+}
+
+pub fn parse_autoeq(raw: str) -> Option<Vec<EqBand>> {
+    let bands: Vec<EqBand> = []
+    for part in std.text.lower(raw).replace(":", " ").split("filter") {
+        if parse_filter(part) is .Some(band) { bands.push(band) }
+    }
+    if bands.is_empty() { return .None }
+    bands.sort_by_key { b => b.hz }
+    bands.truncate(EQ_BAND_COUNT)
+    pad_bands(mut bands)
+    bands.sort_by_key { b => b.hz }
+    .Some(bands)
+}

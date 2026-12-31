@@ -215,3 +215,19 @@ test "the terminal opens the sound drawer with E and shows what the output does"
         assert app.contains(part)
     }
 }
+
+test "the sound drawer shows a custom tuning, its preamp and a meter of the ten bands" {
+    let s = core.State { drawer: .Audio }
+    let app = tui.TestApp.new<core.Msg>(120, 36)
+    app.draw { mut v => draw_app(s, mut v) }
+    assert app.contains("Flat") && !app.contains("Preamp")
+    core.on(mut s, .SetEq(.SonyXM))
+    core.on(mut s, .SetEqBandGain { band: 0, gain: 120 })
+    core.on(mut s, .SetEqBandGain { band: 9, gain: -120 })
+    let bands = s.audio.active_bands()
+    let meter = eq_meter(bands)
+    assert meter.starts_with("█ ") && meter.ends_with(" ▁")
+    assert std.text.split_whitespace(meter).len() == 10
+    app.draw { mut v => draw_app(s, mut v) }
+    for part in ["Custom", "Preamp: ${core.format_db_tenths(core.eq_preamp_tenths(bands))} dB", meter] { assert app.contains(part) }
+}

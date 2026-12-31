@@ -1,6 +1,5 @@
 #include "dsp.h"
 
-#include <complex.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,19 +8,26 @@
 #define BYM_RATE_MIN 8000
 #define BYM_RATE_MAX 384000
 #define BYM_CENTER_LIMIT 0.225
+#define BYM_CUSTOM_CENTER_LIMIT 0.45
 #define BYM_VOLUME_DB_PER_PCT 0.45
 #define BYM_LOUDNESS_MAX_MDB 24000
 #define BYM_RAMP_SECONDS 0.005
+#define BYM_GLIDE_SECONDS 0.02
+#define BYM_RING_DONE 1e-6
 #define BYM_RAMP_DONE 1e-6
 #define BYM_LIMIT_KNEE 0.95
 #define BYM_LIMIT_CEILING 0.9885
 #define BYM_LIMIT_RELEASE_SECONDS 0.05
 #define BYM_LIMIT_DONE 1e-5
 #define BYM_DENORMAL_FLOOR 1e-30
-#define BYM_SCAN_POINTS 512
+#define BYM_SCAN_POINTS 2048
 #define BYM_SCAN_FROM_HZ 5.0
 
-typedef enum { LOW_SHELF, PEAK, HIGH_SHELF } Shape;
+typedef enum {
+    LOW_SHELF = BYM_BAND_LOW_SHELF,
+    PEAK = BYM_BAND_PEAK,
+    HIGH_SHELF = BYM_BAND_HIGH_SHELF
+} Shape;
 
 typedef struct {
     Shape shape;
@@ -32,6 +38,11 @@ typedef struct {
 
 typedef struct {
     double b0, b1, b2, a1, a2;
+} Coeffs;
+
+typedef struct {
+    Coeffs now;
+    Coeffs goal;
     double z1[2];
     double z2[2];
 } Biquad;
@@ -55,25 +66,35 @@ typedef struct {
     double target;
 } Gain;
 
+typedef struct {
+    double n0, n1, n2;
+    double d0, d1, d2;
+} ScanPoly;
+
 struct BymDsp {
     BymDspOpts opts;
     int32_t rate;
     int32_t loudness_mdb;
     int32_t primed;
+    int32_t glide;
+    int32_t eq_on;
+    int32_t active_count;
+    Biquad *active[BYM_EQ_BANDS];
     double ramp;
     double release;
-    double preamp;
     double envelope;
+    Gain preamp;
     Gain track;
     Gain volume;
+    Band custom[BYM_EQ_BANDS];
     Biquad bands[BYM_EQ_BANDS];
     Crossfeed crossfeed;
 };
 
 static const Band PRESETS[BYM_EQ_COUNT][BYM_EQ_BANDS] = {
     [BYM_EQ_HARMAN] = {
-        { LOW_SHELF, 90, 3.5, 0.70 },
         { PEAK, 35, 0.8, 1.00 },
+        { LOW_SHELF, 90, 3.5, 0.70 },
         { PEAK, 180, -0.8, 0.80 },
         { PEAK, 450, -0.4, 1.00 },
         { PEAK, 1000, 0.2, 1.00 },
@@ -84,8 +105,8 @@ static const Band PRESETS[BYM_EQ_COUNT][BYM_EQ_BANDS] = {
         { HIGH_SHELF, 9500, 1.4, 0.70 },
     },
     [BYM_EQ_WARM] = {
-        { LOW_SHELF, 120, 4.0, 0.70 },
         { PEAK, 60, 0.8, 1.00 },
+        { LOW_SHELF, 120, 4.0, 0.70 },
         { PEAK, 220, 1.0, 0.80 },
         { PEAK, 400, 0.4, 1.00 },
         { PEAK, 900, -0.2, 1.00 },
@@ -96,8 +117,8 @@ static const Band PRESETS[BYM_EQ_COUNT][BYM_EQ_BANDS] = {
         { HIGH_SHELF, 9000, -2.0, 0.70 },
     },
     [BYM_EQ_VOCAL] = {
-        { LOW_SHELF, 90, -3.0, 0.70 },
         { PEAK, 45, -1.5, 0.90 },
+        { LOW_SHELF, 90, -3.0, 0.70 },
         { PEAK, 200, -1.2, 0.90 },
         { PEAK, 350, -0.8, 1.00 },
         { PEAK, 900, 0.5, 1.00 },
@@ -108,40 +129,40 @@ static const Band PRESETS[BYM_EQ_COUNT][BYM_EQ_BANDS] = {
         { HIGH_SHELF, 9500, 0.6, 0.70 },
     },
     [BYM_EQ_AIRPODS] = {
+        { PEAK, 75, 3.3, 1.05 },
         { LOW_SHELF, 105, -1.2, 0.70 },
         { PEAK, 302, -1.7, 0.51 },
-        { PEAK, 2374, 3.1, 2.32 },
-        { PEAK, 75, 3.3, 1.05 },
-        { PEAK, 5218, 2.5, 2.96 },
-        { HIGH_SHELF, 10000, -0.2, 0.70 },
-        { PEAK, 6854, -0.6, 6.00 },
-        { PEAK, 428, -0.6, 4.23 },
         { PEAK, 314, 0.4, 3.61 },
+        { PEAK, 428, -0.6, 4.23 },
         { PEAK, 978, 0.4, 4.91 },
+        { PEAK, 2374, 3.1, 2.32 },
+        { PEAK, 5218, 2.5, 2.96 },
+        { PEAK, 6854, -0.6, 6.00 },
+        { HIGH_SHELF, 10000, -0.2, 0.70 },
     },
     [BYM_EQ_SONY_XM] = {
+        { PEAK, 56, 1.2, 1.19 },
         { LOW_SHELF, 105, -4.2, 0.70 },
         { PEAK, 143, -5.2, 1.10 },
-        { PEAK, 2289, 6.1, 1.57 },
-        { PEAK, 56, 1.2, 1.19 },
-        { PEAK, 5144, -3.2, 6.00 },
-        { HIGH_SHELF, 10000, -1.0, 0.70 },
         { PEAK, 407, 1.7, 3.14 },
-        { PEAK, 6715, 3.0, 5.99 },
-        { PEAK, 1007, 1.0, 3.41 },
         { PEAK, 576, -1.2, 3.55 },
+        { PEAK, 1007, 1.0, 3.41 },
+        { PEAK, 2289, 6.1, 1.57 },
+        { PEAK, 5144, -3.2, 6.00 },
+        { PEAK, 6715, 3.0, 5.99 },
+        { HIGH_SHELF, 10000, -1.0, 0.70 },
     },
     [BYM_EQ_HD650] = {
-        { LOW_SHELF, 105, 6.4, 0.70 },
-        { PEAK, 8800, 5.1, 1.42 },
-        { PEAK, 118, -3.1, 0.50 },
         { PEAK, 37, 0.7, 3.96 },
-        { PEAK, 3169, -1.7, 3.89 },
-        { HIGH_SHELF, 10000, -2.1, 0.70 },
+        { LOW_SHELF, 105, 6.4, 0.70 },
+        { PEAK, 118, -3.1, 0.50 },
+        { PEAK, 587, 0.4, 1.19 },
         { PEAK, 1227, -1.2, 2.53 },
         { PEAK, 2055, 1.2, 3.23 },
-        { PEAK, 587, 0.4, 1.19 },
+        { PEAK, 3169, -1.7, 3.89 },
         { PEAK, 5332, -1.1, 5.75 },
+        { PEAK, 8800, 5.1, 1.42 },
+        { HIGH_SHELF, 10000, -2.1, 0.70 },
     },
 };
 
@@ -159,17 +180,21 @@ static double smoothing(double seconds, int32_t rate) {
     return 1.0 - exp(-1.0 / (seconds * rate));
 }
 
+static int32_t clamp(int32_t value, int32_t low, int32_t high) {
+    if (value < low) return low;
+    return value > high ? high : value;
+}
+
 static int32_t clamp_rate(int32_t rate) {
-    if (rate < BYM_RATE_MIN) return BYM_RATE_MIN;
-    return rate > BYM_RATE_MAX ? BYM_RATE_MAX : rate;
+    return clamp(rate, BYM_RATE_MIN, BYM_RATE_MAX);
 }
 
 static int32_t known_or_off(int32_t choice, int32_t count) {
     return choice > 0 && choice < count ? choice : 0;
 }
 
-static Biquad normalized(const double b[3], const double a[3]) {
-    return (Biquad){
+static Coeffs normalized(const double b[3], const double a[3]) {
+    return (Coeffs){
         .b0 = b[0] / a[0],
         .b1 = b[1] / a[0],
         .b2 = b[2] / a[0],
@@ -178,13 +203,13 @@ static Biquad normalized(const double b[3], const double a[3]) {
     };
 }
 
-static Biquad peaking(double amp, double cosine, double alpha) {
+static Coeffs peaking(double amp, double cosine, double alpha) {
     double b[3] = { 1 + alpha * amp, -2 * cosine, 1 - alpha * amp };
     double a[3] = { 1 + alpha / amp, -2 * cosine, 1 - alpha / amp };
     return normalized(b, a);
 }
 
-static Biquad shelving(double amp, double cosine, double alpha, double side) {
+static Coeffs shelving(double amp, double cosine, double alpha, double side) {
     double c = side * cosine;
     double slope = 2 * sqrt(amp) * alpha;
     double up = amp + 1;
@@ -202,8 +227,8 @@ static Biquad shelving(double amp, double cosine, double alpha, double side) {
     return normalized(b, a);
 }
 
-static Biquad design(const Band *band, int32_t rate) {
-    double hz = fmin(band->hz, rate * BYM_CENTER_LIMIT);
+static Coeffs design(const Band *band, int32_t rate, double center_limit) {
+    double hz = fmin(band->hz, rate * center_limit);
     double w = BYM_TAU * hz / rate;
     double amp = pow(10.0, band->db / 40.0);
     double alpha = sin(w) / (2 * band->q);
@@ -211,35 +236,82 @@ static Biquad design(const Band *band, int32_t rate) {
     return shelving(amp, cos(w), alpha, band->shape == LOW_SHELF ? 1.0 : -1.0);
 }
 
-static double response(const Biquad *bands, double w) {
-    double complex z = cexp(-I * w);
-    double total = 1.0;
+static int32_t is_unity(const Coeffs *f) {
+    return f->b0 == 1.0 && f->b1 == f->a1 && f->b2 == f->a2;
+}
+
+static ScanPoly poly_of(const Coeffs *f) {
+    double bs = f->b0 + f->b1 + f->b2;
+    double as = 1.0 + f->a1 + f->a2;
+    return (ScanPoly){
+        .n0 = bs * bs,
+        .n1 = -4.0 * (f->b0 * f->b1 + 4.0 * f->b0 * f->b2 + f->b1 * f->b2),
+        .n2 = 16.0 * f->b0 * f->b2,
+        .d0 = as * as,
+        .d1 = -4.0 * (f->a1 + 4.0 * f->a2 + f->a1 * f->a2),
+        .d2 = 16.0 * f->a2,
+    };
+}
+
+static int collect_polys(const Biquad *bands, ScanPoly *out) {
+    int count = 0;
     for (int i = 0; i < BYM_EQ_BANDS; i++) {
-        const Biquad *f = &bands[i];
-        double complex above = f->b0 + z * (f->b1 + z * f->b2);
-        double complex below = 1.0 + z * (f->a1 + z * f->a2);
-        total *= cabs(above) / cabs(below);
+        if (!is_unity(&bands[i].goal)) out[count++] = poly_of(&bands[i].goal);
+    }
+    return count;
+}
+
+static double response_sq(const ScanPoly *polys, int count, double s) {
+    double total = 1.0;
+    for (int i = 0; i < count; i++) {
+        const ScanPoly *p = &polys[i];
+        double num = p->n0 + s * (p->n1 + s * p->n2);
+        double den = p->d0 + s * (p->d1 + s * p->d2);
+        total *= num / den;
     }
     return total;
 }
 
 static double loudest_response(const Biquad *bands, int32_t rate) {
+    ScanPoly polys[BYM_EQ_BANDS];
+    int count = collect_polys(bands, polys);
+    if (count == 0) return 1.0;
     double w = BYM_TAU * BYM_SCAN_FROM_HZ / rate;
     double step = pow(BYM_TAU / 2 / w, 1.0 / (BYM_SCAN_POINTS - 1));
     double loudest = 1.0;
     for (int i = 0; i < BYM_SCAN_POINTS; i++) {
-        loudest = fmax(loudest, response(bands, w));
+        double phi = sin(0.5 * w);
+        loudest = fmax(loudest, response_sq(polys, count, phi * phi));
         w *= step;
     }
-    return loudest;
+    return sqrt(loudest);
 }
 
-static void configure_eq(BymDsp *dsp) {
-    dsp->preamp = 1.0;
-    if (dsp->opts.eq_preset == BYM_EQ_FLAT) return;
-    const Band *preset = PRESETS[dsp->opts.eq_preset];
-    for (int i = 0; i < BYM_EQ_BANDS; i++) dsp->bands[i] = design(&preset[i], dsp->rate);
-    dsp->preamp = 1.0 / loudest_response(dsp->bands, dsp->rate);
+static Coeffs unity_with_poles_of(const Coeffs *f) {
+    return (Coeffs){ .b0 = 1.0, .b1 = f->a1, .b2 = f->a2, .a1 = f->a1, .a2 = f->a2 };
+}
+
+static void aim_band(Biquad *f, const Band *band, int32_t rate, double center_limit) {
+    f->goal = band->db == 0.0 ? unity_with_poles_of(&f->now) : design(band, rate, center_limit);
+}
+
+static void aim_bands(BymDsp *dsp) {
+    int is_custom = dsp->opts.eq_preset == BYM_EQ_CUSTOM;
+    const Band *chosen = is_custom ? dsp->custom : PRESETS[dsp->opts.eq_preset];
+    double limit = is_custom ? BYM_CUSTOM_CENTER_LIMIT : BYM_CENTER_LIMIT;
+    for (int i = 0; i < BYM_EQ_BANDS; i++) aim_band(&dsp->bands[i], &chosen[i], dsp->rate, limit);
+}
+
+static void aim_eq(BymDsp *dsp) {
+    aim_bands(dsp);
+    dsp->preamp.target = 1.0 / loudest_response(dsp->bands, dsp->rate);
+    dsp->glide = (int32_t)(BYM_GLIDE_SECONDS * dsp->rate);
+}
+
+static void settle_eq(BymDsp *dsp) {
+    for (int i = 0; i < BYM_EQ_BANDS; i++) dsp->bands[i].now = dsp->bands[i].goal;
+    dsp->preamp.current = dsp->preamp.target;
+    dsp->glide = 0;
 }
 
 static void configure_crossfeed(BymDsp *dsp) {
@@ -264,7 +336,7 @@ static void configure_rate(BymDsp *dsp, int32_t rate) {
     dsp->rate = rate;
     dsp->ramp = smoothing(BYM_RAMP_SECONDS, rate);
     dsp->release = smoothing(BYM_LIMIT_RELEASE_SECONDS, rate);
-    configure_eq(dsp);
+    aim_eq(dsp);
     configure_crossfeed(dsp);
 }
 
@@ -282,10 +354,8 @@ void bym_dsp_free(BymDsp *dsp) {
 }
 
 static void clear_eq(BymDsp *dsp) {
-    for (int i = 0; i < BYM_EQ_BANDS; i++) {
-        memset(dsp->bands[i].z1, 0, sizeof(dsp->bands[i].z1));
-        memset(dsp->bands[i].z2, 0, sizeof(dsp->bands[i].z2));
-    }
+    memset(dsp->bands, 0, sizeof(dsp->bands));
+    aim_bands(dsp);
 }
 
 static void clear_crossfeed(Crossfeed *x) {
@@ -314,9 +384,25 @@ void bym_dsp_set_opts(BymDsp *dsp, BymDspOpts opts) {
     opts.eq_preset = known_or_off(opts.eq_preset, BYM_EQ_COUNT);
     opts.crossfeed = known_or_off(opts.crossfeed, BYM_XFEED_COUNT);
     dsp->opts = opts;
-    if (opts.eq_preset != before.eq_preset) configure_eq(dsp);
+    if (opts.eq_preset != before.eq_preset) aim_eq(dsp);
     if (opts.crossfeed != before.crossfeed) configure_crossfeed(dsp);
     if (!opts.limiter) dsp->envelope = 1.0;
+}
+
+static Band clamped(BymEqBand band) {
+    int is_shelf = band.shape == BYM_BAND_LOW_SHELF || band.shape == BYM_BAND_HIGH_SHELF;
+    return (Band){
+        .shape = is_shelf ? (Shape)band.shape : PEAK,
+        .hz = clamp(band.hz, 20, 20000),
+        .db = clamp(band.gain_tenths, -120, 120) / 10.0,
+        .q = clamp(band.q_centi, 30, 1000) / 100.0,
+    };
+}
+
+void bym_dsp_set_custom_eq(BymDsp *dsp, const BymEqBand bands[BYM_EQ_BANDS]) {
+    if (!dsp || !bands) return;
+    for (int i = 0; i < BYM_EQ_BANDS; i++) dsp->custom[i] = clamped(bands[i]);
+    if (dsp->opts.eq_preset == BYM_EQ_CUSTOM) aim_eq(dsp);
 }
 
 void bym_dsp_set_track_loudness(BymDsp *dsp, int32_t loudness_mdb, int32_t has_loudness) {
@@ -341,6 +427,7 @@ static void aim_gains(BymDsp *dsp, int32_t volume_pct, int32_t muted) {
     if (dsp->primed) return;
     dsp->track.current = dsp->track.target;
     dsp->volume.current = dsp->volume.target;
+    settle_eq(dsp);
     dsp->primed = 1;
 }
 
@@ -356,18 +443,35 @@ static void scale(double frame[2], double gain) {
     frame[1] *= gain;
 }
 
+static void step_coeffs(Biquad *f, double share) {
+    f->now.b0 += (f->goal.b0 - f->now.b0) * share;
+    f->now.b1 += (f->goal.b1 - f->now.b1) * share;
+    f->now.b2 += (f->goal.b2 - f->now.b2) * share;
+    f->now.a1 += (f->goal.a1 - f->now.a1) * share;
+    f->now.a2 += (f->goal.a2 - f->now.a2) * share;
+}
+
+static void glide_eq(BymDsp *dsp) {
+    if (dsp->glide == 0) return;
+    double share = 1.0 / dsp->glide;
+    for (int i = 0; i < BYM_EQ_BANDS; i++) step_coeffs(&dsp->bands[i], share);
+    dsp->preamp.current += (dsp->preamp.target - dsp->preamp.current) * share;
+    dsp->glide--;
+}
+
 static double run_biquad(Biquad *f, int side, double in) {
-    double out = f->b0 * in + f->z1[side];
-    f->z1[side] = f->b1 * in - f->a1 * out + f->z2[side];
-    f->z2[side] = f->b2 * in - f->a2 * out;
+    double out = f->now.b0 * in + f->z1[side];
+    f->z1[side] = f->now.b1 * in - f->now.a1 * out + f->z2[side];
+    f->z2[side] = f->now.b2 * in - f->now.a2 * out;
     return out;
 }
 
 static void apply_eq(BymDsp *dsp, double frame[2]) {
-    scale(frame, dsp->preamp);
-    for (int i = 0; i < BYM_EQ_BANDS; i++) {
-        frame[0] = run_biquad(&dsp->bands[i], 0, frame[0]);
-        frame[1] = run_biquad(&dsp->bands[i], 1, frame[1]);
+    int32_t n = dsp->active_count;
+    for (int32_t i = 0; i < n; i++) {
+        Biquad *f = dsp->active[i];
+        frame[0] = run_biquad(f, 0, frame[0]);
+        frame[1] = run_biquad(f, 1, frame[1]);
     }
 }
 
@@ -390,26 +494,68 @@ static double limit_target(double peak) {
 }
 
 static void apply_limiter(BymDsp *dsp, double frame[2]) {
+    double peak = fmax(fabs(frame[0]), fabs(frame[1]));
+    if (dsp->envelope == 1.0 && peak <= BYM_LIMIT_KNEE) return;
     double released = dsp->envelope + (1.0 - dsp->envelope) * dsp->release;
     if (1.0 - released < BYM_LIMIT_DONE) released = 1.0;
-    double peak = fmax(fabs(frame[0]), fabs(frame[1]));
     dsp->envelope = fmin(released, limit_target(peak));
     scale(frame, dsp->envelope);
+}
+
+static int32_t band_ringing(const Biquad *f) {
+    double left = fmax(fabs(f->z1[0]), fabs(f->z2[0]));
+    double right = fmax(fabs(f->z1[1]), fabs(f->z2[1]));
+    return fmax(left, right) > BYM_RING_DONE;
+}
+
+static int32_t collect_active(BymDsp *dsp) {
+    int32_t n = 0;
+    for (int i = 0; i < BYM_EQ_BANDS; i++) {
+        if (dsp->glide > 0 || !is_unity(&dsp->bands[i].now) || band_ringing(&dsp->bands[i])) {
+            dsp->active[n++] = &dsp->bands[i];
+        }
+    }
+    return n;
 }
 
 static double finite_or_silent(float sample) {
     return isfinite(sample) ? sample : 0.0;
 }
 
+static double next_preamp(BymDsp *dsp) {
+    if (dsp->glide == 0) return step_gain(&dsp->preamp, dsp->ramp);
+    glide_eq(dsp);
+    return dsp->preamp.current;
+}
+
 static void process_frame(BymDsp *dsp, float *pcm) {
     double frame[2] = { finite_or_silent(pcm[0]), finite_or_silent(pcm[1]) };
-    scale(frame, step_gain(&dsp->track, dsp->ramp));
-    if (dsp->opts.eq_preset != BYM_EQ_FLAT) apply_eq(dsp, frame);
+    scale(frame, step_gain(&dsp->track, dsp->ramp) * next_preamp(dsp));
+    if (dsp->eq_on) apply_eq(dsp, frame);
     if (dsp->opts.crossfeed != BYM_XFEED_OFF) apply_crossfeed(&dsp->crossfeed, frame);
     scale(frame, step_gain(&dsp->volume, dsp->ramp));
     if (dsp->opts.limiter) apply_limiter(dsp, frame);
     pcm[0] = (float)frame[0];
     pcm[1] = (float)frame[1];
+}
+
+static int32_t is_steady_plain(const BymDsp *dsp) {
+    return !dsp->eq_on && dsp->opts.crossfeed == BYM_XFEED_OFF
+        && dsp->track.current == dsp->track.target
+        && dsp->preamp.current == dsp->preamp.target
+        && dsp->volume.current == dsp->volume.target;
+}
+
+static void process_plain(BymDsp *dsp, float *pcm, int32_t frames) {
+    double gain = dsp->track.current * dsp->preamp.current * dsp->volume.current;
+    int32_t limit = dsp->opts.limiter;
+    for (int32_t i = 0; i < frames; i++) {
+        double frame[2] = { finite_or_silent(pcm[i * 2]), finite_or_silent(pcm[i * 2 + 1]) };
+        if (gain != 1.0) scale(frame, gain);
+        if (limit) apply_limiter(dsp, frame);
+        pcm[i * 2] = (float)frame[0];
+        pcm[i * 2 + 1] = (float)frame[1];
+    }
 }
 
 static void flush(double state[2]) {
@@ -429,6 +575,12 @@ static void flush_denormals(BymDsp *dsp) {
 void bym_dsp_process(BymDsp *dsp, float *pcm, int32_t frames, int32_t volume_pct, int32_t muted) {
     if (!dsp || !pcm || frames <= 0) return;
     aim_gains(dsp, volume_pct, muted);
+    dsp->active_count = collect_active(dsp);
+    dsp->eq_on = dsp->active_count > 0;
+    if (is_steady_plain(dsp)) {
+        process_plain(dsp, pcm, frames);
+        return;
+    }
     for (int32_t i = 0; i < frames; i++) process_frame(dsp, pcm + (size_t)i * 2);
     flush_denormals(dsp);
 }

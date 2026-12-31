@@ -53,6 +53,12 @@ pub enum Msg {
     Reload,
     Turn { key: str, to: f32 },
     Slip { key: str, by: f32, most: f32 },
+    SelectEqBand(u8),
+    DragEqBand { band: u8, gain: i16 },
+    NudgeEqBand { band: u8, delta: i16 },
+    ToggleEqImport,
+    EqImportField(ui.FieldChange),
+    ApplyEqImport,
 }
 
 @derive(Copy, Eq)
@@ -61,6 +67,11 @@ pub enum Door { Idle, Restoring, Entering, Leaving }
 pub enum Visit {
     Page(core.Page),
     Card(core.Card),
+}
+
+pub struct EqCache {
+    pub bands: Vec<core.EqBand> = []
+    pub plot: core.EqPlot = core.EqPlot {}
 }
 
 pub struct State {
@@ -100,6 +111,10 @@ pub struct State {
     pub menu_at: Option<(f32, f32)> = .None
     pub menu_from: Option<ui.Id> = .None
     pub carry: Option<Carry> = .None
+    pub eq_band: u8 = 0
+    pub eq_import_open: bool = false
+    pub eq_import: ui.TextField = ui.TextField {}
+    pub eq_cache: EqCache = EqCache {}
 }
 
 pub struct Thing {

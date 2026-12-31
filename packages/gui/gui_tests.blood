@@ -1595,6 +1595,33 @@ test "a focused card opens its menu by keys and has the focus again after it" {
 
 priv fn sound_part(key: str) -> ui.Id { ui.key("window").child("all").child("up").child("right").child("sound").child(key) }
 
+priv fn peq_part(key: str) -> ui.Id { sound_part("peq").child(key) }
+
+priv fn fader_part(band: u64) -> ui.Id { peq_part("bank").index(band).child("fader") }
+
+priv fn card_part(rack: str, at: u64) -> ui.Id { sound_part(rack).index(at / 4).index(at) }
+
+priv fn Bench.sound(w: f32) -> Bench needs { std.sys.Fs } {
+    let b = Bench { look: Covers.new(1.0), scene: ui.Scene.open<Msg>(1024, w, 1270.0), state: demo_state("fixtures") }
+    b.state.w = w
+    b.state.h = 1270.0
+    b.state.core.drawer = .Audio
+    settle_scene(mut b.scene, b.state, b.look)
+    b
+}
+
+priv fn Bench.pull(mut b: Bench, id: ui.Id, from: (f32, f32), to: (f32, f32)) {
+    let .Some(r) = b.scene.rect_of(id) else { return assert(false) }
+    b.send(.Move { x: r.x + r.w * from.0, y: r.y + r.h * from.1 })
+    b.send(.Down { x: r.x + r.w * from.0, y: r.y + r.h * from.1 })
+    b.send(.Move { x: r.x + r.w * to.0, y: r.y + r.h * to.1 })
+    b.send(.Up { x: r.x + r.w * to.0, y: r.y + r.h * to.1 })
+}
+
+priv fn Bench.gain(b: Bench, band: u64) -> i16 { b.state.core.audio.active_bands()[band].gain }
+
+priv fn Bench.curve(b: Bench) -> Vec<f32> { core.eq_curve_db(b.state.core.audio.active_bands(), 64) }
+
 priv fn plain_key(letter: u8) -> ui.Input { .Key { key: .Char { ch: letter.to_u32() } } }
 
 test "the sound drawer opens from its key and its place in the bar" {
@@ -1617,16 +1644,213 @@ test "the sound drawer opens from its key and its place in the bar" {
 
 test "sound settings are set from the drawer and reach the player" {
     provide { std.sys.Host } {
-        let b = Bench.open()
+        let b = Bench.sound(1280.0)
         defer b.close()
-        b.send(plain_key('e'))
         b.state.core.orders = []
         for key in ["normalize", "limiter"] { b.press(sound_part(key)) }
-        b.press(sound_part("eq").index(3).index(6))
-        b.press(sound_part("feed").index(0).index(1))
+        b.press(card_part("eq", 6))
+        b.press(card_part("feed", 1))
         let want = core.AudioSettings { normalize: false, limiter: false, eq: .HD650, crossfeed: .Default }
         assert(b.state.core.audio == want)
         assert(b.state.core.orders.len() == 4 && b.state.core.orders[3] == .SetAudio(want))
+    }
+}
+
+priv fn Bench.knob_x(b: Bench, key: str) -> f32 {
+    let row = sound_part(key).child("switch")
+    let (.Some(track), .Some(knob)) = (b.scene.rect_of(row), b.scene.rect_of(row.child("rail").child("knob"))) else { return -1.0 }
+    knob.x - track.x
+}
+
+priv fn Bench.at_ms(mut b: Bench, ms: u64) {
+    b.send(.Tick { now_ns: ms * 1_000_000 })
+}
+
+test "a switch in the sound drawer slides its knob over when it is turned off and back" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        let now = 1000u64
+        b.at_ms(now)
+        for key in ["normalize", "limiter"] {
+            assert(b.knob_x(key) == 21.0)
+            b.press(sound_part(key).child("switch"))
+            b.at_ms(now + 60)
+            let x = b.knob_x(key)
+            assert(x > 3.0 && x < 21.0)
+            now += 2000
+            b.at_ms(now)
+            assert(b.knob_x(key) == 3.0)
+        }
+        assert(!b.state.core.audio.normalize && !b.state.core.audio.limiter)
+        b.press(sound_part("limiter"))
+        b.at_ms(now + 2000)
+        assert(b.knob_x("limiter") == 21.0 && b.state.core.audio.limiter)
+    }
+}
+
+test "a preset card sets the ten bands and the curve drawn from them" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        assert(!b.curve().any { db => db.abs() > 0.01 })
+        for (at, eq) in [(1u64, core.EqPreset.Harman), (2, .Warm), (5, .SonyXM), (6, .HD650)] {
+            b.press(card_part("eq", at))
+            assert(b.state.core.audio.eq == eq)
+            assert(b.state.core.audio.active_bands() == core.preset_eq_bands(eq))
+            assert(b.curve().any { db => db.abs() > 1.0 })
+        }
+        b.press(card_part("eq", 0))
+        assert(!b.curve().any { db => db.abs() > 0.01 })
+    }
+}
+
+test "a fader dragged on a preset makes it custom, keeps the other bands and selects its band" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        b.press(card_part("eq", 5))
+        let before = b.state.core.audio.active_bands()
+        b.state.core.orders = []
+        b.pull(fader_part(3), (0.5, 0.5), (0.5, 0.25))
+        assert(b.state.core.audio.eq == .Custom && b.state.eq_band == 3)
+        assert(b.gain(3) == 60)
+        for i in 0..before.len() { if i != 3 { assert(b.state.core.audio.active_bands()[i] == before[i]) } }
+        let orders = b.state.core.orders.len()
+        assert(orders > 0 && b.state.core.orders[orders - 1] == .SetAudio(b.state.core.audio.clone()))
+        b.pull(fader_part(3), (0.5, 0.25), (0.5, 0.505))
+        assert(b.gain(3) == 0)
+        b.pull(fader_part(3), (0.5, 0.5), (0.5, 3.0))
+        assert(b.gain(3) == -120)
+    }
+}
+
+test "scrolling over a fader leaves the preset alone while keys and buttons nudge by half a decibel" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        b.press(card_part("eq", 5))
+        let .Some(r) = b.scene.rect_of(fader_part(5)) else { return assert(false) }
+        let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5)
+        b.send(.Move { x, y })
+        b.send(.Wheel { x, y, dy: -20.0 })
+        assert(b.state.core.audio.eq == .SonyXM)
+        b.press(peq_part("bank").index(5).child("hz"))
+        let base = b.gain(5)
+        let top = peq_part("band").child("top")
+        b.press(top.child("more"))
+        b.press(top.child("more"))
+        assert(b.state.core.audio.eq == .Custom && b.gain(5) == base + 10)
+        b.press(top.child("less"))
+        assert(b.gain(5) == base + 5)
+        b.press(top.child("zero"))
+        assert(b.gain(5) == 0)
+        for _ in 0..30 { hear_nudge(mut b, 5, 5) }
+        assert(b.gain(5) == 120)
+    }
+}
+
+priv fn hear_nudge(mut b: Bench, band: u8, delta: i16) { on(mut b.state, .NudgeEqBand { band, delta }, mut ui.Cmds.new<Msg>()) }
+
+test "the band panel sets the shape, the frequency and the width of the selected band" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        b.press(peq_part("bank").index(4).child("hz"))
+        assert(b.state.eq_band == 4 && b.state.core.audio.eq == .Flat)
+        let panel = peq_part("band")
+        b.press(panel.child("top").child("shape"))
+        assert(b.state.core.audio.active_bands()[4].shape == .HighShelf)
+        b.pull(panel.child("freq").child("slide"), (0.2, 0.5), (0.5, 0.5))
+        b.pull(panel.child("q").child("slide"), (0.2, 0.5), (1.0, 0.5))
+        let band = b.state.core.audio.active_bands()[4]
+        assert(band.hz >= 620 && band.hz <= 645)
+        assert(band.q == 1000)
+    }
+}
+
+test "a slider place and the value it stands for agree" {
+    for hz in [20u32, 105, 1000, 6715, 20000] {
+        let back = hz_at(hz_ratio(hz))
+        assert(back + 1 >= hz && back <= hz + 1)
+    }
+    for q in [30u16, 70, 141, 600, 1000] { assert(q_at(q_ratio(q)) == q) }
+    assert(gain_at(0.0) == 120 && gain_at(1.0) == -120)
+    assert(gain_at(0.508) == 0 && gain_at(0.52) == -5)
+}
+
+test "reset puts a custom tuning back to ten flat bands" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        b.press(card_part("eq", 5))
+        b.press(peq_part("head").child("reset"))
+        assert(b.state.core.audio.eq == .Custom)
+        assert(b.state.core.audio.active_bands() == core.flat_eq_bands())
+    }
+}
+
+test "the import box takes the keyboard, keeps letters from the shortcuts and closes on escape" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        assert(!b.shows(import_field()))
+        b.press(peq_part("head").child("auto"))
+        assert(b.state.importing() && b.shows(import_field()))
+        b.send(plain_key('e'))
+        b.send(plain_key('q'))
+        assert(b.state.panel() == .Audio)
+        b.send(.Commit { text: "moon" })
+        assert(b.state.eq_import.value == "eqmoon")
+        b.send(.Key { key: .Escape })
+        assert(!b.state.eq_import_open && b.state.eq_import.value == "" && b.state.panel() == .Audio)
+        b.send(plain_key('e'))
+        assert(b.state.panel() != .Audio)
+    }
+}
+
+test "pasted filters are applied, and text without filters leaves the box open" {
+    provide { std.sys.Host } {
+        let b = Bench.sound(1280.0)
+        defer b.close()
+        b.press(peq_part("head").child("auto"))
+        b.send(.Commit { text: "nothing here" })
+        b.press(peq_part("import").child("go"))
+        assert(b.state.eq_import_open && b.state.core.audio.eq == .Flat)
+        assert(b.state.core.toast == "Could not parse AutoEQ filters")
+        b.state.eq_import.set("")
+        b.redraw()
+        b.send(.Commit { text: "Filter 1: ON PK Fc 105 Hz Gain -4.2 dB Q 0.70 Filter 2: ON HSC Fc 9000 Hz Gain 3.0 dB Q 0.70" })
+        b.send(.Key { key: .Enter })
+        assert(!b.state.eq_import_open && b.state.eq_import.value == "")
+        let bands = b.state.core.audio.active_bands()
+        assert(b.state.core.audio.eq == .Custom && bands.len() == 10)
+        assert(bands.any { x => x.hz == 105 && x.gain == -42 && x.shape == .Peak })
+        assert(bands.any { x => x.hz == 9000 && x.gain == 30 && x.shape == .HighShelf })
+    }
+}
+
+priv fn Bench.holds(b: Bench, id: ui.Id) -> bool {
+    let .Some(r) = b.scene.rect_of(id) else { return false }
+    let left = b.state.w - b.state.right_w()
+    r.w > 0.0 && r.h > 0.0 && r.x >= left && r.x + r.w <= b.state.w && r.y + r.h <= b.state.main_h()
+}
+
+test "the sound drawer fits its cards, faders and sliders at every width" {
+    provide { std.sys.Host } {
+        for w in [1280.0f32, 1000.0, 860.0, 700.0] {
+            let b = Bench.sound(w)
+            defer b.close()
+            b.press(peq_part("head").child("auto"))
+            b.press(card_part("eq", 7))
+            for i in 0..8 { assert(b.holds(card_part("eq", i))) }
+            for i in 0..4 { assert(b.holds(card_part("feed", i))) }
+            for i in 0..10 { assert(b.holds(fader_part(i))) }
+            let band = peq_part("band")
+            for id in [import_field(), peq_part("import").child("go"), band.child("freq").child("slide"), band.child("q").child("v"), band.child("top").child("more")] {
+                assert(b.holds(id))
+            }
+        }
     }
 }
 

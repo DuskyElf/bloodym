@@ -8,7 +8,7 @@ priv fn sign_table_of_hits() -> Vec<(str, str)> {
         ("Play", "play"), ("Pause", "pause"), ("Next track", "next"), ("Previous track", "prev"), ("Shuffle on", "shuffle"), ("Shuffle off", "shuffle"),
         ("Cycle repeat", "repeat"), ("Like current track", "hollow"), ("Now playing", "now"), ("Queue drawer", "queue"), ("Lyrics drawer", "lyrics"),
         ("Sound settings", "wave"), ("Loudness normalization", "wave"), ("Anti-clipping limiter", "wave"),
-        ("Cycle EQ preset", "wave"), ("Cycle headphone crossfeed", "wave"),
+        ("Cycle EQ preset", "wave"), ("Cycle headphone crossfeed", "wave"), ("Reset custom EQ", "eq-custom"),
         ("Home", "home"), ("Liked Songs", "heart"), ("Toggle sidebar", "sidebar"), ("Mute / unmute", "mute"), ("Quit", "exit"),
         ("Start radio", "radio"), ("Start radio from current track", "radio"),
         ("Options for current track", "note"), ("Play next", "play-next"), ("Add to queue", "enqueue"), ("Move up", "up"), ("Move down", "down"), ("Remove from queue", "close"),
@@ -27,7 +27,8 @@ priv fn hit_keys(label: str) -> str {
 
 priv fn hit_sign(h: core.Hit) -> str {
     if h.msg is .SwitchChannel(_) { return "person" }
-    if h.label.starts_with("EQ: ") || h.label.starts_with("Crossfeed: ") { return "wave" }
+    if h.msg is .SetEq(eq) { return eq.icon() }
+    if h.msg is .SetCrossfeed(feed) { return feed.icon() }
     for (name, mark) in sign_table_of_hits() { if name == h.label { return mark.clone() } }
     "search"
 }

@@ -15,12 +15,24 @@ priv fn obey(p: audio.Player, order: core.Order, track: u64) needs { audio.Nativ
     match order {
         .PlayUrl { url, user_agent, loudness_mdb, has_loudness, .. } => { let _ = p.load_track(url, user_agent, loudness_mdb, has_loudness) }
         .SetPaused(on) => p.set_paused(on)
+        .SetAudio(a) => set_sound(p, a)
+        _ => obey_transport(p, order, track)
+    }
+}
+
+priv fn set_sound(p: audio.Player, a: core.AudioSettings) needs { audio.Native } {
+    if a.eq == .Custom { p.set_eq_bands(a.packed_eq_bands()) }
+    p.set_audio(a.normalize, a.limiter, a.eq.code(), a.crossfeed.code())
+}
+
+priv fn obey_transport(p: audio.Player, order: core.Order, track: u64) needs { audio.Native } {
+    match order {
         .Stop => p.stop()
         .Prepare { take, url, user_agent, loudness_mdb, has_loudness } => p.prepare_track(take, url, user_agent, loudness_mdb, has_loudness)
         .Unprepare => p.prepare(0, "", "")
         .SeekMs(ms) => p.seek_ms(track, ms)
         .SetVolume { volume, muted } => p.set_volume(volume, muted)
-        .SetAudio(a) => p.set_audio(a.normalize, a.limiter, a.eq.code(), a.crossfeed.code())
+        _ => {}
     }
 }
 

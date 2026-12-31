@@ -130,6 +130,8 @@ struct BymEngine {
     atomic_int opt_eq;
     atomic_int opt_crossfeed;
     atomic_ullong opt_seq;
+    BymEqBand opt_custom_eq[BYM_EQ_BANDS];
+    int32_t has_custom_eq;
     atomic_int output_rate;
 };
 
@@ -432,16 +434,26 @@ static int32_t open_source(DecodeCtx *c, const Job *job) {
     return open_decoder(c) < 0 || aim_output(c) < 0 ? BYM_FAILURE_DECODE : BYM_FAILURE_NONE;
 }
 
-static void sync_dsp_opts(BymEngine *e) {
-    uint64_t seq = atomic_load(&e->opt_seq);
-    if (seq == e->dsp_seq) return;
-    e->dsp_seq = seq;
-    bym_dsp_set_opts(e->dsp, (BymDspOpts){
+static BymDspOpts asked_opts(BymEngine *e) {
+    return (BymDspOpts){
         .normalize = atomic_load(&e->opt_normalize),
         .limiter = atomic_load(&e->opt_limiter),
         .eq_preset = atomic_load(&e->opt_eq),
         .crossfeed = atomic_load(&e->opt_crossfeed),
-    });
+    };
+}
+
+static void sync_dsp_opts(BymEngine *e) {
+    if (atomic_load(&e->opt_seq) == e->dsp_seq) return;
+    BymEqBand bands[BYM_EQ_BANDS];
+    pthread_mutex_lock(&e->mu);
+    e->dsp_seq = atomic_load(&e->opt_seq);
+    BymDspOpts opts = asked_opts(e);
+    int32_t has_custom_eq = e->has_custom_eq;
+    memcpy(bands, e->opt_custom_eq, sizeof(bands));
+    pthread_mutex_unlock(&e->mu);
+    if (has_custom_eq) bym_dsp_set_custom_eq(e->dsp, bands);
+    bym_dsp_set_opts(e->dsp, opts);
 }
 
 static void restart_dsp(BymEngine *e, DecodeCtx *c) {
@@ -1043,6 +1055,19 @@ void bym_set_audio(BymEngine *e, int32_t normalize, int32_t limiter, int32_t eq_
     atomic_store(&e->opt_limiter, limiter != 0);
     atomic_store(&e->opt_eq, eq_preset);
     atomic_store(&e->opt_crossfeed, crossfeed);
+    atomic_fetch_add(&e->opt_seq, 1);
+    pthread_mutex_unlock(&e->mu);
+}
+
+static BymEqBand unpacked(const int32_t *band) {
+    return (BymEqBand){ .shape = band[0], .hz = band[1], .gain_tenths = band[2], .q_centi = band[3] };
+}
+
+void bym_set_eq_bands(BymEngine *e, const int32_t *packed, int32_t count) {
+    if (!e || !packed || count != BYM_EQ_BANDS) return;
+    pthread_mutex_lock(&e->mu);
+    for (int32_t i = 0; i < count; i++) e->opt_custom_eq[i] = unpacked(packed + i * 4);
+    e->has_custom_eq = 1;
     atomic_fetch_add(&e->opt_seq, 1);
     pthread_mutex_unlock(&e->mu);
 }

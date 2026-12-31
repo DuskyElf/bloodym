@@ -1,7 +1,11 @@
 namespace core
 
 pub fn is_audio_msg(msg: Msg) -> bool {
-    msg is .ToggleNormalize | .ToggleLimiter | .SetEq(_) | .CycleEq | .SetCrossfeed(_) | .CycleCrossfeed | .AudioOutput { .. }
+    is_custom_eq_msg(msg) || msg is .ToggleNormalize | .ToggleLimiter | .SetEq(_) | .CycleEq | .SetCrossfeed(_) | .CycleCrossfeed | .AudioOutput { .. }
+}
+
+priv fn is_custom_eq_msg(msg: Msg) -> bool {
+    msg is .SetEqBandGain { .. } | .SetEqBandHz { .. } | .SetEqBandQ { .. } | .CycleEqBandShape(_) | .ResetCustomEq | .ImportAutoEq(_)
 }
 
 pub fn on_audio(mut s: State, move msg: Msg) {
@@ -18,20 +22,34 @@ priv fn on_sound_shape(mut s: State, move msg: Msg) {
         .CycleEq => set_eq(mut s, s.audio.eq.next())
         .SetCrossfeed(feed) => set_crossfeed(mut s, feed)
         .CycleCrossfeed => set_crossfeed(mut s, s.audio.crossfeed.next())
-        other => on_audio_output(mut s, move other)
+        other => on_custom_eq(mut s, move other)
     }
 }
 
-priv fn on_audio_output(mut s: State, move msg: Msg) {
-    let .AudioOutput { output_rate } = msg else { return }
-    s.play.output_rate = output_rate
+priv fn on_custom_eq(mut s: State, move msg: Msg) {
+    match move msg {
+        .AudioOutput { output_rate } => s.play.output_rate = output_rate
+        .ResetCustomEq => use_custom(mut s, flat_eq_bands(), "Custom EQ reset")
+        .ImportAutoEq(raw) => import_autoeq(mut s, raw)
+        other => on_band(mut s, move other)
+    }
+}
+
+priv fn on_band(mut s: State, move msg: Msg) {
+    match move msg {
+        .SetEqBandGain { band, gain } => edit_band(mut s, band, { b => EqBand { gain, ..b } })
+        .SetEqBandHz { band, hz } => edit_band(mut s, band, { b => EqBand { hz, ..b } })
+        .SetEqBandQ { band, q } => edit_band(mut s, band, { b => EqBand { q, ..b } })
+        .CycleEqBandShape(band) => edit_band(mut s, band, { b => EqBand { shape: b.shape.next(), ..b } })
+        _ => {}
+    }
 }
 
 pub fn on_or_off(on: bool) -> str { if on { "On" } else { "Off" } }
 
 priv fn audio_changed(mut s: State, toast: str) {
     s.toast = toast.clone()
-    s.orders.push(.SetAudio(s.audio))
+    s.orders.push(.SetAudio(s.audio.clone()))
 }
 
 priv fn toggle_normalize(mut s: State) {
@@ -45,18 +63,55 @@ priv fn toggle_limiter(mut s: State) {
 }
 
 priv fn set_eq(mut s: State, eq: EqPreset) {
+    if s.audio.eq == eq && (eq != .Custom || s.audio.custom_eq.len() == EQ_BAND_COUNT) { return }
     s.audio.eq = eq
+    if eq == .Custom { ensure_custom(mut s) }
     audio_changed(mut s, "EQ: ${eq.label()}")
 }
 
+priv fn ensure_custom(mut s: State) {
+    if s.audio.eq != .Custom {
+        s.audio.custom_eq = preset_eq_bands(s.audio.eq)
+        s.audio.eq = .Custom
+    } else if s.audio.custom_eq.len() != EQ_BAND_COUNT {
+        s.audio.custom_eq = flat_eq_bands()
+    }
+}
+
+priv fn edit_band(mut s: State, band: u8, change: EqBand -> EqBand) {
+    let at = band.to_u64()
+    if at >= EQ_BAND_COUNT { return }
+    let has_custom = s.audio.eq == .Custom && s.audio.custom_eq.len() == EQ_BAND_COUNT
+    let base = if has_custom { s.audio.custom_eq[at] } else { preset_eq_bands(s.audio.eq)[at] }
+    let next = change(base).clamped()
+    if has_custom && next == base { return }
+    ensure_custom(mut s)
+    s.audio.custom_eq[at] = next
+    s.orders.push(.SetAudio(s.audio.clone()))
+}
+
+priv fn use_custom(mut s: State, move bands: Vec<EqBand>, toast: str) {
+    s.audio.custom_eq = move bands
+    s.audio.eq = .Custom
+    audio_changed(mut s, toast)
+}
+
+priv fn import_autoeq(mut s: State, raw: str) {
+    if parse_autoeq(raw) is .Some(bands) {
+        use_custom(mut s, bands, "Imported AutoEQ profile")
+    } else {
+        s.toast = "Could not parse AutoEQ filters"
+    }
+}
+
 priv fn set_crossfeed(mut s: State, feed: Crossfeed) {
+    if s.audio.crossfeed == feed { return }
     s.audio.crossfeed = feed
     audio_changed(mut s, "Crossfeed: ${feed.label()}")
 }
 
 pub fn rate_text(hz: u32) -> str {
-    let tenths = (hz + 50) / 100
-    if tenths % 10 == 0 { "${tenths / 10} kHz" } else { "${tenths / 10}.${tenths % 10} kHz" }
+    "${kilo_text(hz)} kHz"
 }
 
 pub fn State.output_text(s: State) -> str {

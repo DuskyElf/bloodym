@@ -92,7 +92,7 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: State) {
     v.key(.Escape, ui.Mods {}, .Escape)
     let mods = ui.Mods { cmd: true }
     for (key, msg) in chords() { v.key(key, mods, msg.clone()) }
-    if s.core.palette is .Some(_) { return }
+    if s.core.palette is .Some(_) || s.importing() { return }
     for (key, msg) in plain_keys(s) { v.key(key, ui.Mods {}, msg.clone()) }
     v.key(.F { n: 10 }, ui.Mods { shift: true }, .MenuKey)
     bind_row_keys(mut v, s.picked)

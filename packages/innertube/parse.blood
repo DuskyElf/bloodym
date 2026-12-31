@@ -479,22 +479,16 @@ fn describe_format(f: std.json.Cursor, ua: str, expires_at_s: u64, shared_loudne
     }
 }
 
-priv fn parse_audio_format(f: std.json.Cursor, ua: str, expires_s: u64, loudness: Option<i32>) -> Option<(u64, core.StreamInfo)> {
-    let url = read_str(f, "url")
-    let score = score_format(f, url)
-    if url.is_empty() || score == 0 { return .None }
-    .Some((score, core.StreamInfo { url, ..describe_format(f, ua, expires_s, loudness) }))
-}
-
 priv fn pick_best_audio(af: std.json.Cursor, ua: str, exp: u64, loudness: Option<i32>) -> Option<core.StreamInfo> {
     let best_score: u64 = 0
     let best: Option<core.StreamInfo> = .None
     let cur = af
     while ((try cur.next_elem()).ok() ?? .None) is .Some(f) {
-        if parse_audio_format(f, ua, exp, loudness) is .Some((sc, info)) && sc > best_score {
-            best_score = sc
-            best = .Some(move info)
-        }
+        let url = read_str(f, "url")
+        let score = if url.is_empty() { 0 } else { score_format(f, url) }
+        if score <= best_score { continue }
+        best_score = score
+        best = .Some(core.StreamInfo { url, ..describe_format(f, ua, exp, loudness) })
     }
     best
 }

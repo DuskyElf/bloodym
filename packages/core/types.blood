@@ -166,6 +166,22 @@ pub enum EqPreset {
     AirPodsPro,
     SonyXM,
     HD650,
+    Custom,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum EqShape {
+    LowShelf,
+    Peak,
+    HighShelf,
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct EqBand {
+    pub shape: EqShape = .Peak
+    pub hz: u32 = 1000
+    pub gain: i16 = 0
+    pub q: u16 = 100
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -176,18 +192,27 @@ pub enum Crossfeed {
     Meier,
 }
 
-@derive(Copy, Eq, std.Json)
+@derive(Eq, std.Json)
 pub struct AudioSettings {
     pub normalize: bool = true
     pub limiter: bool = true
     pub eq: EqPreset = .Flat
     pub crossfeed: Crossfeed = .Off
+    pub custom_eq: Vec<EqBand> = []
 }
 
-pub const EQ_PRESETS: [EqPreset; 7] = [.Flat, .Harman, .Warm, .Vocal, .AirPodsPro, .SonyXM, .HD650]
-priv const EQ_LABELS: [str; 7] = ["Flat", "Harman Neutral", "Warm", "Vocal", "AirPods Pro", "Sony XM", "HD 650"]
+pub const EQ_PRESETS: [EqPreset; 8] = [.Flat, .Harman, .Warm, .Vocal, .AirPodsPro, .SonyXM, .HD650, .Custom]
+priv const EQ_LABELS: [str; 8] = ["Flat", "Harman Neutral", "Warm", "Vocal", "AirPods Pro", "Sony XM", "HD 650", "Custom"]
+priv const EQ_CARD_LABELS: [str; 8] = ["Flat", "Harman", "Warm", "Vocal", "AirPods Pro", "Sony XM", "HD 650", "Custom"]
+priv const EQ_SUBTITLES: [str; 8] = ["Bypass", "Target curve", "Rich bass", "Clear voice", "AutoEQ", "AutoEQ", "AutoEQ", "10-band"]
+priv const EQ_ICONS: [str; 8] = ["eq-flat", "eq-harman", "eq-warm", "eq-vocal", "eq-airpods", "eq-sony", "eq-hd650", "eq-custom"]
+priv const EQ_SHAPES: [EqShape; 3] = [.LowShelf, .Peak, .HighShelf]
+priv const SHAPE_SHORT_LABELS: [str; 3] = ["LS", "PK", "HS"]
+priv const SHAPE_LABELS: [str; 3] = ["Low Shelf", "Peak", "High Shelf"]
 pub const CROSSFEEDS: [Crossfeed; 4] = [.Off, .Default, .Cmoy, .Meier]
 priv const CROSSFEED_LABELS: [str; 4] = ["Off", "Natural", "Cmoy", "Subtle"]
+priv const CROSSFEED_SUBTITLES: [str; 4] = ["Discrete", "700 Hz blend", "Warm stage", "650 Hz wide"]
+priv const CROSSFEED_ICONS: [str; 4] = ["xf-off", "xf-natural", "xf-cmoy", "xf-subtle"]
 
 priv fn place_of<T: std.Eq>(all: [T], one: T) -> u64 {
     for i in 0..all.len() { if all[i] == one { return i } }
@@ -200,11 +225,29 @@ pub fn EqPreset.next(e: EqPreset) -> EqPreset { EQ_PRESETS[(place_of(EQ_PRESETS,
 
 pub fn EqPreset.label(e: EqPreset) -> str { EQ_LABELS[place_of(EQ_PRESETS, e)].clone() }
 
+pub fn EqPreset.card_label(e: EqPreset) -> str { EQ_CARD_LABELS[place_of(EQ_PRESETS, e)].clone() }
+
+pub fn EqPreset.subtitle(e: EqPreset) -> str { EQ_SUBTITLES[place_of(EQ_PRESETS, e)].clone() }
+
+pub fn EqPreset.icon(e: EqPreset) -> str { EQ_ICONS[place_of(EQ_PRESETS, e)].clone() }
+
+pub fn EqShape.code(s: EqShape) -> i32 { place_of(EQ_SHAPES, s).to_i32() }
+
+pub fn EqShape.next(s: EqShape) -> EqShape { EQ_SHAPES[(place_of(EQ_SHAPES, s) + 1) % EQ_SHAPES.len()] }
+
+pub fn EqShape.short_label(s: EqShape) -> str { SHAPE_SHORT_LABELS[place_of(EQ_SHAPES, s)].clone() }
+
+pub fn EqShape.label(s: EqShape) -> str { SHAPE_LABELS[place_of(EQ_SHAPES, s)].clone() }
+
 pub fn Crossfeed.code(c: Crossfeed) -> i32 { place_of(CROSSFEEDS, c).to_i32() }
 
 pub fn Crossfeed.next(c: Crossfeed) -> Crossfeed { CROSSFEEDS[(place_of(CROSSFEEDS, c) + 1) % CROSSFEEDS.len()] }
 
 pub fn Crossfeed.label(c: Crossfeed) -> str { CROSSFEED_LABELS[place_of(CROSSFEEDS, c)].clone() }
+
+pub fn Crossfeed.subtitle(c: Crossfeed) -> str { CROSSFEED_SUBTITLES[place_of(CROSSFEEDS, c)].clone() }
+
+pub fn Crossfeed.icon(c: Crossfeed) -> str { CROSSFEED_ICONS[place_of(CROSSFEEDS, c)].clone() }
 
 @derive(Eq)
 pub struct LyricLine {

@@ -18,6 +18,7 @@ void bym_prepare_track(BymEngine *engine, uint64_t track, const char *url, const
 void bym_seek_ms(BymEngine *engine, uint64_t track, int64_t target_ms);
 void bym_set_volume(BymEngine *engine, int32_t volume_pct, int32_t muted);
 void bym_set_audio(BymEngine *engine, int32_t normalize, int32_t limiter, int32_t eq_preset, int32_t crossfeed);
+void bym_set_eq_bands(BymEngine *engine, const int32_t *packed, int32_t count);
 void bym_snapshot(BymEngine *engine, int64_t *out);
 uint64_t bym_state_seq(BymEngine *engine);
 uint64_t bym_wait_change(BymEngine *engine, uint64_t seen_seq);

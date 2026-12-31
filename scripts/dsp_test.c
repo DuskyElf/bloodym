@@ -239,14 +239,17 @@ static void limiter_off_leaves_overshoots_alone(void) {
     bym_dsp_free(dsp);
 }
 
-static float *impulse_response(int32_t rate, int32_t preset) {
-    BymDsp *dsp = dsp_with(rate, (BymDspOpts){ .eq_preset = preset });
+static float *ring_out(BymDsp *dsp, int32_t rate) {
     float *pcm = silence(rate / 2);
     pcm[0] = pcm[1] = 1.0f;
     bym_dsp_process(dsp, pcm, rate / 2, 100, 0);
     assert_finite(pcm, rate / 2);
     bym_dsp_free(dsp);
     return pcm;
+}
+
+static float *impulse_response(int32_t rate, int32_t preset) {
+    return ring_out(dsp_with(rate, (BymDspOpts){ .eq_preset = preset }), rate);
 }
 
 static double level_at(const float *pcm, int32_t rate, double hz) {
@@ -423,15 +426,173 @@ static void crossfeed_keeps_centered_bass_level(void) {
     }
 }
 
+static void set_one_band(BymDsp *dsp, BymEqBand band) {
+    BymEqBand bands[BYM_EQ_BANDS] = { [5] = band };
+    bym_dsp_set_custom_eq(dsp, bands);
+}
+
+static BymDsp *dsp_with_band(BymEqBand band) {
+    BymDsp *dsp = dsp_with(RATE, (BymDspOpts){ .eq_preset = BYM_EQ_CUSTOM });
+    set_one_band(dsp, band);
+    return dsp;
+}
+
+static void expect_band_gain(int32_t hz, int32_t gain_tenths, double quiet_hz) {
+    float *pcm = ring_out(dsp_with_band((BymEqBand){ BYM_BAND_PEAK, hz, gain_tenths, 400 }), RATE);
+    double gain = level_at(pcm, RATE, hz) - level_at(pcm, RATE, quiet_hz);
+    assert(fabs(gain - gain_tenths / 10.0) < 0.1);
+    assert(fabs(fmax(level_at(pcm, RATE, hz), level_at(pcm, RATE, quiet_hz))) < 0.1);
+    free(pcm);
+}
+
+static void custom_bands_hit_their_frequency(void) {
+    const int32_t centers[] = { 125, 1000, 4000, 16000 };
+    for (int i = 0; i < 4; i++) {
+        expect_band_gain(centers[i], 120, 20);
+        expect_band_gain(centers[i], -120, 20);
+        expect_band_gain(centers[i], 35, 20);
+    }
+}
+
+static void custom_boosts_never_clip(void) {
+    for (int32_t shape = BYM_BAND_LOW_SHELF; shape <= BYM_BAND_HIGH_SHELF; shape++) {
+        float *pcm = ring_out(dsp_with_band((BymEqBand){ shape, 900, 120, 1000 }), RATE);
+        double loudest = -100;
+        for (double hz = 200; hz < 4000; hz *= 1.002) loudest = fmax(loudest, level_at(pcm, RATE, hz));
+        assert(loudest < 0.1 && loudest > -0.2);
+        free(pcm);
+    }
+    BymDsp *dsp = dsp_with_band((BymEqBand){ BYM_BAND_PEAK, 1000, 120, 100 });
+    float *pcm = sine(RATE, SECOND, 1000, 1.0, 1.0);
+    bym_dsp_process(dsp, pcm, SECOND, 100, 0);
+    assert(peak_of(pcm, 0, SECOND, 0) < 1.01f && peak_of(pcm, SECOND / 2, SECOND, 0) > 0.99f);
+    free(pcm);
+    bym_dsp_free(dsp);
+}
+
+static void custom_starts_flat(void) {
+    BymDsp *dsp = dsp_with(RATE, (BymDspOpts){ .eq_preset = BYM_EQ_CUSTOM });
+    float *in = noise(SECOND, 1.0);
+    float *out = copy_of(in, SECOND);
+    bym_dsp_process(dsp, out, SECOND, 100, 0);
+    assert(same_bits(in, out, SECOND));
+    free(in);
+    free(out);
+    bym_dsp_free(dsp);
+}
+
+static double steepest(const float *pcm, int32_t from, int32_t to) {
+    double step = 0.0;
+    for (int32_t i = from + 1; i < to; i++) step = fmax(step, fabs((double)pcm[i * 2] - pcm[i * 2 - 2]));
+    return step;
+}
+
+static void drag_smoothly(BymEqBand band, int32_t step_tenths) {
+    band.gain_tenths = -120;
+    BymDsp *dsp = dsp_with_band(band);
+    float *pcm = sine(RATE, SECOND, 110, 0.5, 0.5);
+    double slope = steepest(pcm, 0, SECOND);
+    for (int32_t at = 0; at < SECOND; at += 480) {
+        bym_dsp_process(dsp, pcm + at * 2, 480, 100, 0);
+        band.gain_tenths = band.gain_tenths >= 120 ? -120 : band.gain_tenths + step_tenths;
+        set_one_band(dsp, band);
+    }
+    assert(steepest(pcm, 0, SECOND) < slope * 2);
+    free(pcm);
+    bym_dsp_free(dsp);
+}
+
+static void dragging_a_custom_band_never_clicks(void) {
+    const int32_t centers[] = { 30, 100, 1000, 8000, 16000 };
+    for (int32_t shape = BYM_BAND_LOW_SHELF; shape <= BYM_BAND_HIGH_SHELF; shape++) {
+        for (int i = 0; i < 5; i++) drag_smoothly((BymEqBand){ shape, centers[i], 0, 100 }, 5);
+        for (int i = 0; i < 5; i++) drag_smoothly((BymEqBand){ shape, centers[i], 0, 100 }, 10);
+    }
+}
+
+static void switch_smoothly(int32_t from, int32_t to) {
+    BymDsp *dsp = dsp_with(RATE, (BymDspOpts){ .eq_preset = from });
+    set_one_band(dsp, (BymEqBand){ BYM_BAND_PEAK, 100, 60, 100 });
+    float *pcm = sine(RATE, SECOND, 50, 0.5, 0.5);
+    double slope = steepest(pcm, 0, SECOND);
+    for (int32_t at = 0; at < SECOND; at += 400) {
+        if (at == SECOND / 2 + 400) bym_dsp_set_opts(dsp, (BymDspOpts){ .eq_preset = to });
+        bym_dsp_process(dsp, pcm + at * 2, 400, 100, 0);
+    }
+    assert(steepest(pcm, 0, SECOND) < slope * 2);
+    free(pcm);
+    bym_dsp_free(dsp);
+}
+
+static void switching_presets_never_clicks(void) {
+    for (int32_t pair = 0; pair < BYM_EQ_COUNT * BYM_EQ_COUNT; pair++) {
+        switch_smoothly(pair / BYM_EQ_COUNT, pair % BYM_EQ_COUNT);
+    }
+}
+
+static void turning_the_equalizer_off_becomes_bit_exact(void) {
+    BymDsp *dsp = dsp_with_band((BymEqBand){ BYM_BAND_PEAK, 60, 120, 1000 });
+    float *pcm = noise(SECOND, 0.5);
+    bym_dsp_process(dsp, pcm, SECOND, 100, 0);
+    bym_dsp_set_opts(dsp, UNLIMITED);
+    for (int i = 0; i < 4; i++) {
+        memset(pcm, 0, SECOND * 2 * sizeof(*pcm));
+        bym_dsp_process(dsp, pcm, SECOND, 100, 0);
+    }
+    assert_untouched(dsp, 1.0);
+    free(pcm);
+    bym_dsp_free(dsp);
+}
+
+static void expect_clamped(BymEqBand wild, BymEqBand tame) {
+    BymDsp *a = dsp_with_band(wild);
+    BymDsp *b = dsp_with_band(tame);
+    float *pcm = noise(SECOND, 1.0);
+    bym_dsp_process(a, pcm, SECOND, 80, 0);
+    assert_finite(pcm, SECOND);
+    bym_dsp_reset(a);
+    assert_same_output(a, b);
+    free(pcm);
+    bym_dsp_free(a);
+    bym_dsp_free(b);
+}
+
+static void wild_bands_are_clamped(void) {
+    const int32_t top = INT32_MAX, low = INT32_MIN;
+    expect_clamped((BymEqBand){ top, top, top, top }, (BymEqBand){ BYM_BAND_PEAK, 20000, 120, 1000 });
+    expect_clamped((BymEqBand){ low, low, low, low }, (BymEqBand){ BYM_BAND_PEAK, 20, -120, 30 });
+    expect_clamped((BymEqBand){ BYM_BAND_LOW_SHELF, 0, top, 0 }, (BymEqBand){ BYM_BAND_LOW_SHELF, 20, 120, 30 });
+    expect_clamped((BymEqBand){ BYM_BAND_HIGH_SHELF, top, 121, top }, (BymEqBand){ BYM_BAND_HIGH_SHELF, 20000, 120, 1000 });
+}
+
+static void a_reset_forgets_live_edits_but_keeps_the_bands(void) {
+    const BymEqBand band = { BYM_BAND_LOW_SHELF, 100, 60, 70 };
+    BymDsp *used = dsp_with_band((BymEqBand){ BYM_BAND_PEAK, 3000, -90, 200 });
+    BymDsp *fresh = dsp_with_band(band);
+    float *pcm = noise(SECOND, 1.0);
+    bym_dsp_process(used, pcm, SECOND, 100, 0);
+    BymEqBand moved[BYM_EQ_BANDS] = { [2] = band };
+    bym_dsp_set_custom_eq(used, moved);
+    bym_dsp_process(used, pcm, 100, 100, 0);
+    set_one_band(used, band);
+    bym_dsp_reset(used);
+    assert_same_output(used, fresh);
+    free(pcm);
+    bym_dsp_free(used);
+    bym_dsp_free(fresh);
+}
+
 static void empty_calls_are_harmless(void) {
     float pcm[2] = { 0.5f, 0.5f };
     bym_dsp_free(NULL);
     bym_dsp_reset(NULL);
     bym_dsp_set_rate(NULL, RATE);
     bym_dsp_set_opts(NULL, PLAIN);
+    bym_dsp_set_custom_eq(NULL, NULL);
     bym_dsp_set_track_loudness(NULL, 0, 0);
     bym_dsp_process(NULL, pcm, 1, 0, 0);
     BymDsp *dsp = dsp_with(RATE, PLAIN);
+    bym_dsp_set_custom_eq(dsp, NULL);
     bym_dsp_process(dsp, NULL, 1, 0, 0);
     bym_dsp_process(dsp, pcm, 0, 0, 0);
     bym_dsp_process(dsp, pcm, -1, 0, 0);
@@ -458,6 +619,14 @@ int main(void) {
     extreme_rates_stay_stable();
     crossfeed_bleeds_lows_more_than_highs();
     crossfeed_keeps_centered_bass_level();
+    custom_bands_hit_their_frequency();
+    custom_boosts_never_clip();
+    custom_starts_flat();
+    dragging_a_custom_band_never_clicks();
+    switching_presets_never_clicks();
+    turning_the_equalizer_off_becomes_bit_exact();
+    wild_bands_are_clamped();
+    a_reset_forgets_live_edits_but_keeps_the_bands();
     empty_calls_are_harmless();
     puts("dsp tests passed");
     return 0;

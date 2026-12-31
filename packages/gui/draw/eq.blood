@@ -1,0 +1,279 @@
+namespace gui
+
+priv const WELL: u32 = 0x110c0d
+priv const CURVE_H: f32 = 88.0
+priv const CURVE_PAD_X: f32 = 6.0
+priv const CURVE_PAD_Y: f32 = 6.0
+priv const CURVE_DB: f32 = 15.0
+priv const CURVE_POINTS: u64 = 128
+priv const FADER_H: f32 = 80.0
+priv const THUMB: f32 = 10.0
+priv const GAIN_MOST: f32 = 120.0
+priv const GAIN_STEP: i16 = 5
+priv const HZ_LEAST: f32 = 20.0
+priv const HZ_SPAN: f32 = 1000.0
+priv const Q_LEAST: f32 = 30.0
+priv const Q_SPAN: f32 = 33.333332
+
+priv fn well_style(rgb: u32) -> ui.Style {
+    ui.Style { radius: 10.0, bg: .Some(ink(rgb)), border_w: 1.0, border: .Some(white(0.08)) }
+}
+
+priv fn State.eq_w(s: State) -> f32 { std.f32.max(s.right_w() - 34.0, 180.0) }
+
+priv fn log_ratio(x: f32, least: f32, span: f32) -> f32 {
+    std.f32.clamp(std.f32.ln(std.f32.max(x, least) / least) / std.f32.ln(span), 0.0, 1.0)
+}
+
+priv fn log_value(ratio: f32, least: f32, span: f32) -> f32 { std.f32.round(least * std.f32.pow(span, std.f32.clamp(ratio, 0.0, 1.0))) }
+
+pub fn hz_ratio(hz: u32) -> f32 { log_ratio(hz.to_f32(), HZ_LEAST, HZ_SPAN) }
+
+pub fn hz_at(ratio: f32) -> u32 { log_value(ratio, HZ_LEAST, HZ_SPAN).to_u32() }
+
+pub fn q_ratio(q: u16) -> f32 { log_ratio(q.to_f32(), Q_LEAST, Q_SPAN) }
+
+pub fn q_at(ratio: f32) -> u16 { log_value(ratio, Q_LEAST, Q_SPAN).to_u16() }
+
+pub fn gain_at(ratio: f32) -> i16 {
+    let gain = std.f32.round(GAIN_MOST - std.f32.clamp(ratio, 0.0, 1.0) * GAIN_MOST * 2.0)
+    if gain.abs() <= 2.0 { 0 } else { gain.to_i16() }
+}
+
+priv fn draw_chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    let rest = if on { ink(BLOOD) } else { white(0.15) }
+    let over = if on { ink(BRIGHT) } else { white(0.23) }
+    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(rest), hover_bg: .Some(over), pressed_bg: .Some(over) })
+    v.row(key, ui.Box { w: .Hug, h: px(24.0), align: .Center, justify: .Center, min_w: 24.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { v =>
+        v.on_click(msg)
+        word(mut v, "t", label, type_of(12.0, MEDIUM, TEXT))
+    }
+}
+
+priv fn draw_eq_head(mut v: ui.View<Msg>, s: State, preamp: i16) {
+    let note = "${s.core.audio.eq.card_label()} · ${core.format_db_tenths(preamp)} dB"
+    v.row("head", ui.Box { h: px(42.0), gap: 6.0, align: .Center }) { v =>
+        v.col("w", ui.Box { gap: 0.0 }) { v =>
+            line(mut v, "t", "Parametric EQ", .Fill, type_of(14.5, HALF, TEXT))
+            line(mut v, "n", note, .Fill, digits(11.5, if preamp == 0 { DIM } else { BRIGHT }, .Left))
+        }
+        draw_chip(mut v, "auto", "AutoEQ", s.eq_import_open, .ToggleEqImport)
+        draw_chip(mut v, "reset", "Reset", false, .Core(.ResetCustomEq))
+    }
+}
+
+priv fn draw_import(mut v: ui.View<Msg>, s: State) {
+    let st = suited(s.eq_import.value, field_style(12.5, 28.0, REGULAR))
+    v.row("import", ui.Box { h: px(38.0), gap: 6.0, align: .Center, pad: pad(6.0, 0.0, 7.0, 0.0), style: v.style(well_style(RAISED)) }) { v =>
+        v.text_field("q", "Paste AutoEQ filters", s.eq_import, ui.FieldSpec { h: px(28.0), style: v.style(st) }) { move c => .EqImportField(move c) }
+        v.on_key(.Enter, ui.Mods {}, .ApplyEqImport)
+        v.on_key(.Escape, ui.Mods {}, .Escape)
+        draw_chip(mut v, "go", "Apply", true, .ApplyEqImport)
+    }
+}
+
+priv fn hz_x(hz: f32, w: f32) -> f32 { CURVE_PAD_X + log_ratio(hz, HZ_LEAST, HZ_SPAN) * std.f32.max(w - CURVE_PAD_X * 2.0, 1.0) }
+
+priv fn db_y(db: f32) -> f32 { CURVE_PAD_Y + std.f32.clamp(0.5 - db / (CURVE_DB * 2.0), 0.0, 1.0) * (CURVE_H - CURVE_PAD_Y * 2.0) }
+
+priv fn stroke(width: f32, color: ui.Color) -> ui.canvas.StrokeStyle { ui.canvas.StrokeStyle { width, ink: color, caps: ui.CAP_ROUND } }
+
+priv fn paint_grid(mut c: ui.canvas.Ctx, w: f32) {
+    for hz in [50.0f32, 100.0, 250.0, 1000.0, 4000.0, 10000.0] {
+        let x = std.f32.round(hz_x(hz, w)) + 0.5
+        c.line(at(x, 0.0), at(x, CURVE_H), ui.canvas.StrokeStyle.plain(white(0.10)))
+    }
+    for (db, lit) in [(6.0f32, 0.10f32), (0.0, 0.22), (-6.0, 0.10)] {
+        let y = std.f32.round(db_y(db)) + 0.5
+        c.line(at(0.0, y), at(w, y), ui.canvas.StrokeStyle.plain(white(lit)))
+    }
+}
+
+priv fn push_band_freqs(mut freqs: Vec<f32>, b: core.EqBand) {
+    let hz = b.hz.to_f32()
+    let spread = 0.35 / std.f32.max(b.q.to_f32() / 100.0, 0.5)
+    freqs.push(std.f32.clamp(hz / (1.0 + spread), HZ_LEAST, 20000.0))
+    freqs.push(hz)
+    freqs.push(std.f32.clamp(hz * (1.0 + spread), HZ_LEAST, 20000.0))
+}
+
+fn curve_freqs(bands: Vec<core.EqBand>) -> Vec<f32> {
+    let last = (CURVE_POINTS - 1).to_f32()
+    let freqs: Vec<f32> = [HZ_LEAST * std.f32.pow(HZ_SPAN, i.to_f32() / last) for i in 0..CURVE_POINTS]
+    for b in bands { push_band_freqs(mut freqs, b) }
+    freqs.sort_by_key { x => (x * 100.0).to_u64() }
+    freqs
+}
+
+priv fn paint_curve(mut c: ui.canvas.Ctx, w: f32, freqs: Vec<f32>, curve: Vec<f32>, flat: bool) {
+    let zero = db_y(0.0)
+    let deep = ink_a(BLOOD, 0.24)
+    let thin = ink_a(BLOOD, 0.02)
+    let pen = stroke(2.0, ink(if flat { FAINT } else { BRIGHT }))
+    for i in 1..curve.len() {
+        let (x, y) = (hz_x(freqs[i - 1], w), db_y(curve[i - 1]))
+        let (to_x, to_y) = (hz_x(freqs[i], w), db_y(curve[i]))
+        c.tri(at(x, y), at(to_x, to_y), at(x, zero), deep, deep, thin, 0)
+        c.tri(at(to_x, to_y), at(to_x, zero), at(x, zero), deep, thin, thin, 0)
+        c.line(at(x, y), at(to_x, to_y), pen)
+    }
+}
+
+priv fn paint_dot(mut c: ui.canvas.Ctx, x: f32, y: f32, size: f32, color: ui.Color) { c.line(at(x - 0.05, y), at(x + 0.05, y), stroke(size, color)) }
+
+priv fn paint_marks(mut c: ui.canvas.Ctx, w: f32, bands: Vec<core.EqBand>, marks_db: Vec<f32>, chosen: u64) {
+    for i in 0..bands.len() {
+        if i == chosen { continue }
+        paint_dot(mut c, hz_x(bands[i].hz.to_f32(), w), db_y(marks_db[i]), 5.0, ink(DIM))
+    }
+    let (x, y) = (hz_x(bands[chosen].hz.to_f32(), w), db_y(marks_db[chosen]))
+    paint_dot(mut c, x, y, 20.0, ink_a(BRIGHT, 0.22))
+    paint_dot(mut c, x, y, 13.0, ink(BLOOD))
+    paint_dot(mut c, x, y, 6.0, ink(0xffffff))
+}
+
+priv fn draw_curve(mut v: ui.View<Msg>, w: f32, bands: Vec<core.EqBand>, plot: core.EqPlot, chosen: u64) {
+    let flat = !bands.any { b => b.gain != 0 }
+    let st = v.style(ui.Style { clip_children: true, ..well_style(WELL) })
+    v.col("curve", ui.Box { h: px(CURVE_H + 2.0), pad: ui.Insets.all(1.0), style: st }) { v =>
+        v.decorative()
+        v.canvas_static("c", ui.Size { w, h: CURVE_H }) { mut c =>
+            paint_grid(mut c, w)
+            paint_curve(mut c, w, plot.freqs, plot.curve, flat)
+            paint_marks(mut c, w, bands, plot.marks, chosen)
+        }
+    }
+}
+
+priv fn draw_fader_line(mut v: ui.View<Msg>, y: f32, chosen: bool) {
+    let mid = FADER_H * 0.5
+    let bar = v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.20)) })
+    let fill = v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if chosen { BRIGHT } else { BLOOD })) })
+    v.col("track", ui.Box { h: .Fill, align: .Center }) { v =>
+        v.decorative()
+        v.rect("r", ui.Box { w: px(3.0), h: .Fill, style: bar })
+    }
+    v.col("tick", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
+        v.decorative()
+        v.rect("r", ui.Box { w: px(9.0), h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.34)) }) })
+    }
+    v.col("fill", ui.Box { h: .Fill, align: .Center, pad: pad(0.0, std.f32.min(y, mid), 0.0, 0.0) }) { v =>
+        v.decorative()
+        v.rect("r", ui.Box { w: px(3.0), h: px((y - mid).abs()), style: fill })
+    }
+}
+
+priv fn thumb_rgb(gain: i16, bold: bool) -> u32 {
+    if bold { return 0xffffff }
+    if gain == 0 { DIM } else { BRIGHT }
+}
+
+priv fn fader_drag(e: ui.DragEvent, band: u8) -> Option<Msg> {
+    if e.kind is .Cancel { return .None }
+    .Some(.DragEqBand { band, gain: gain_at(e.ratio_y()) })
+}
+
+priv fn draw_fader(mut v: ui.View<Msg>, band: u8, b: core.EqBand, chosen: bool) {
+    let bold = chosen || hot(mut v, "fader")
+    let y = (0.5 - b.gain.to_f32() / (GAIN_MOST * 2.0)) * FADER_H
+    v.stack("fader", ui.Box { h: px(FADER_H) }) { v =>
+        unseen(mut v, "b", "Gain at ${core.format_hz(b.hz)}", bare(), .SelectEqBand(band))
+        v.describe(0, "${core.format_db_tenths(b.gain)} dB")
+        v.on_drag { e => fader_drag(e, band) }
+        v.on_key(.Up, ui.Mods {}, .NudgeEqBand { band, delta: GAIN_STEP })
+        v.on_key(.Down, ui.Mods {}, .NudgeEqBand { band, delta: -GAIN_STEP })
+        draw_fader_line(mut v, y, chosen)
+        v.col("thumb", ui.Box { h: .Fill, align: .Center, pad: pad(0.0, std.f32.clamp(y - THUMB * 0.5, 0.0, FADER_H - THUMB), 0.0, 0.0) }) { v =>
+            v.decorative()
+            v.rect("k", ui.Box { w: px(THUMB), h: px(THUMB), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(thumb_rgb(b.gain, bold))) }) })
+        }
+    }
+}
+
+priv fn draw_faders(mut v: ui.View<Msg>, bands: Vec<core.EqBand>, chosen: u64) {
+    v.row("bank", ui.Box { gap: 2.0, pad: ui.Insets.xy(6.0, 8.0), style: v.style(well_style(WELL)) }) { v =>
+        for i in 0..bands.len() {
+            let on = i == chosen
+            let st = v.style(ui.Style { radius: 6.0, bg: .Some(if on { ink_a(BLOOD, 0.07) } else { ui.Color.clear() }) })
+            v.col_ix(i, ui.Box { gap: 0.0, pad: pad(0.0, 6.0, 0.0, 2.0), style: st }) { v =>
+                v.on_click(.SelectEqBand(i.to_u8()))
+                draw_fader(mut v, i.to_u8(), bands[i], on)
+                v.spacer("s", px(1.0), px(4.0))
+                v.text_box("hz", core.format_hz_short(bands[i].hz), .Fill, px(16.0), v.style(digits(9.5, if on { TEXT } else { FAINT }, .Center)))
+            }
+        }
+    }
+}
+
+priv struct Slide { key: str, title: str, value: str, at: f32, step: f32 }
+
+priv fn draw_slide_line(mut v: ui.View<Msg>, w: f32, at: f32, over: bool) {
+    let x = at * w
+    v.row("t", ui.Box { h: .Fill, align: .Center }) { v =>
+        v.decorative()
+        v.rect("on", ui.Box { w: px(x), h: px(3.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if over { BRIGHT } else { BLOOD })) }) })
+        v.rect("off", ui.Box { h: px(3.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.20)) }) })
+    }
+    v.row("h", ui.Box { h: .Fill, align: .Center, pad: pad(std.f32.clamp(x - THUMB * 0.5, 0.0, w - THUMB), 0.0, 0.0, 0.0) }) { v =>
+        v.decorative()
+        v.rect("k", ui.Box { w: px(THUMB), h: px(THUMB), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(TEXT)) }) })
+    }
+}
+
+priv fn draw_slide(mut v: ui.View<Msg>, w: f32, t: Slide, send: f32 -> Msg) {
+    v.row(t.key, ui.Box { h: px(22.0), gap: 8.0, align: .Center }) { v =>
+        line(mut v, "t", t.title, px(30.0), type_of(12.0, REGULAR, DIM))
+        let over = hot(mut v, "slide")
+        v.stack("slide", ui.Box { w: px(w), h: px(22.0) }) { v =>
+            unseen(mut v, "b", t.title, bare(), .Nothing)
+            v.describe(0, t.value)
+            v.on_drag { e => if e.kind is .Cancel { .None } else { .Some(send(e.ratio_x())) } }
+            v.on_key(.Left, ui.Mods {}, send(t.at - t.step))
+            v.on_key(.Right, ui.Mods {}, send(t.at + t.step))
+            draw_slide_line(mut v, w, t.at, over)
+        }
+        v.text_box("v", t.value, px(64.0), px(17.0), v.style(digits(12.0, TEXT, .Right)))
+    }
+}
+
+priv fn draw_band_head(mut v: ui.View<Msg>, w: f32, band: u8, b: core.EqBand) {
+    let (shape, unit) = if w < 300.0 { (b.shape.short_label(), "") } else { (b.shape.label(), " dB") }
+    v.row("top", ui.Box { h: px(24.0), gap: 4.0, align: .Center }) { v =>
+        word(mut v, "t", "Band ${band + 1}", type_of(12.5, HALF, TEXT))
+        draw_chip(mut v, "shape", shape, false, .Core(.CycleEqBandShape(band)))
+        v.text_box("db", "${core.format_db_tenths(b.gain)}$unit", .Fill, px(18.0), v.style(digits(12.5, if b.gain == 0 { DIM } else { BRIGHT }, .Right)))
+        draw_chip(mut v, "less", "−", false, .NudgeEqBand { band, delta: -GAIN_STEP })
+        draw_chip(mut v, "zero", "0", false, .DragEqBand { band, gain: 0 })
+        draw_chip(mut v, "more", "+", false, .NudgeEqBand { band, delta: GAIN_STEP })
+    }
+}
+
+priv fn draw_band(mut v: ui.View<Msg>, w: f32, band: u8, b: core.EqBand) {
+    let long = std.f32.max(w - 134.0, 40.0)
+    v.col("band", ui.Box { gap: 8.0, pad: ui.Insets.xy(12.0, 10.0), style: v.style(well_style(RAISED)) }) { v =>
+        draw_band_head(mut v, w, band, b)
+        let freq = Slide { key: "freq", title: "Freq", value: core.format_hz(b.hz), at: hz_ratio(b.hz), step: 0.01 }
+        draw_slide(mut v, long, freq) { x => .Core(.SetEqBandHz { band, hz: hz_at(x) }) }
+        let width = Slide { key: "q", title: "Q", value: core.format_q_centi(b.q), at: q_ratio(b.q), step: 0.02 }
+        draw_slide(mut v, long, width) { x => .Core(.SetEqBandQ { band, q: q_at(x) }) }
+    }
+}
+
+priv fn plot_of(s: State, bands: Vec<core.EqBand>) -> core.EqPlot {
+    if s.eq_cache.bands == bands && !s.eq_cache.plot.curve.is_empty() { return s.eq_cache.plot.clone() }
+    core.build_eq_plot(bands, curve_freqs(bands))
+}
+
+fn draw_eq(mut v: ui.View<Msg>, s: State) {
+    let bands = s.core.audio.active_bands()
+    let plot = plot_of(s, bands)
+    let chosen = std.num.min(s.eq_band, 9)
+    let w = s.eq_w()
+    v.col("peq", ui.Box { gap: 8.0 }) { v =>
+        draw_eq_head(mut v, s, plot.preamp)
+        if s.eq_import_open { draw_import(mut v, s) }
+        draw_curve(mut v, w, bands, plot, chosen.to_u64())
+        draw_faders(mut v, bands, chosen.to_u64())
+        draw_band(mut v, w, chosen, bands[chosen.to_u64()])
+    }
+}

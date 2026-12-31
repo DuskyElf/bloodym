@@ -18,6 +18,7 @@ pub shareable extern service Native {
     fn seek_ms(h: Handle, track: u64, target_ms: i64) = "bym_seek_ms"
     fn set_volume(h: Handle, volume_pct: i32, muted: i32) = "bym_set_volume"
     fn set_audio(h: Handle, normalize: i32, limiter: i32, eq_preset: i32, crossfeed: i32) = "bym_set_audio"
+    fn set_eq_bands(h: Handle, @ptr packed: [i32], count: i32) = "bym_set_eq_bands"
     fn snapshot(h: Handle, @ptr mut out: [i64]) = "bym_snapshot"
     fn state_seq(h: Handle) -> u64 = "bym_state_seq"
     fn wait_change(h: Handle, seen_seq: u64) -> u64 = "bym_wait_change"
@@ -154,6 +155,10 @@ pub fn Player.set_volume(p: Player, volume_pct: u8, muted: bool) needs { Native 
 
 pub fn Player.set_audio(p: Player, normalize: bool, limiter: bool, eq_preset: i32, crossfeed: i32) needs { Native } {
     Native.set_audio(p.handle, flag(normalize), flag(limiter), eq_preset, crossfeed)
+}
+
+pub fn Player.set_eq_bands(p: Player, packed: [i32; 40]) needs { Native } {
+    Native.set_eq_bands(p.handle, packed, 10)
 }
 
 pub fn Player.snapshot(p: Player) -> Snapshot needs { Native } {

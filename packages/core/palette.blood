@@ -72,6 +72,7 @@ priv fn sound_commands(s: State) -> Vec<Hit> {
 priv fn preset_commands() -> Vec<Hit> {
     let hits: Vec<Hit> = []
     for eq in EQ_PRESETS { hits.push(Hit { label: "EQ: ${eq.label()}", msg: .SetEq(eq) }) }
+    hits.push(Hit { label: "Reset custom EQ", msg: .ResetCustomEq })
     for feed in CROSSFEEDS { hits.push(Hit { label: "Crossfeed: ${feed.label()}", msg: .SetCrossfeed(feed) }) }
     hits
 }
