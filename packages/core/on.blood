@@ -369,7 +369,7 @@ priv fn open_search(mut s: State) {
     s.palette = .None
 }
 
-priv fn set_query(mut s: State, move text: str) {
+fn set_query(mut s: State, move text: str) {
     s.query = move text
     s.lib.search_ids = []
     s.lib.found = []

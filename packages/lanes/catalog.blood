@@ -14,13 +14,13 @@ priv fn fault_words(faults: Vec<innertube.Error>) -> str {
     if faults.is_empty() { "" } else { faults[0].explain("Some artists, albums or playlists would not load") }
 }
 
-priv fn run_catalog(query: str) -> core.Msg needs { http.Client, std.tasks.Tasks } {
+priv fn run_catalog(account: innertube.Account, query: str) -> core.Msg needs { http.Client, std.sys.Clock, std.tasks.Tasks } {
     let faults: Vec<innertube.Error> = []
     let shelves: Vec<core.Feed> = []
     scope {
-        let artists = fork { try innertube.search_cards(query, .Artists) }
-        let albums = fork { try innertube.search_cards(query, .Albums) }
-        let playlists = fork { try innertube.search_cards(query, .Playlists) }
+        let artists = fork { try innertube.search_cards(account, query, .Artists) }
+        let albums = fork { try innertube.search_cards(account, query, .Albums) }
+        let playlists = fork { try innertube.search_cards(account, query, .Playlists) }
         let a = told(artists.join_ok(), mut faults)
         let b = told(albums.join_ok(), mut faults)
         let c = told(playlists.join_ok(), mut faults)
@@ -29,10 +29,36 @@ priv fn run_catalog(query: str) -> core.Msg needs { http.Client, std.tasks.Tasks
     .SearchFound { query: query.clone(), shelves, fault: fault_words(faults) }
 }
 
-pub fn catalog_worker(queries: std.sync.Channel<str>, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.tasks.Tasks, Front } {
-    while (try queries.recv()).ok() is .Some(first) {
-        let waiting: Vec<str> = [move first]
-        let _ = queries.drain(mut waiting)
-        tell_all([run_catalog(waiting[waiting.len() - 1])], inbox)
+priv fn newest_search(mut account: innertube.Account, waiting: Vec<Call>) -> str {
+    let newest = ""
+    for call in waiting {
+        match call {
+            .Session(next) => {
+                if next != account { newest = "" }
+                account = next.clone()
+            }
+            .Core(.Search { query }) => newest = query.clone()
+            _ => {}
+        }
+    }
+    newest
+}
+
+priv fn look_up(mut account: innertube.Account, move waiting: Vec<Call>, calls: std.sync.Channel<Call>, inbox: std.sync.Channel<core.Msg>) -> Vec<Call> needs { http.Client, std.sys.Clock, std.tasks.Tasks, Front } {
+    let _ = calls.drain(mut waiting)
+    let query = newest_search(mut account, waiting)
+    let later: Vec<Call> = []
+    if query.is_empty() { return later }
+    let found = run_catalog(account, query)
+    let _ = calls.drain(mut later)
+    if !changes_account(later, account) { tell(inbox, move found) }
+    later
+}
+
+pub fn catalog_worker(calls: std.sync.Channel<Call>, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.tasks.Tasks, Front } {
+    let account = innertube.Account {}
+    while (try calls.recv()).ok() is .Some(first) {
+        let waiting: Vec<Call> = [move first]
+        while !waiting.is_empty() { waiting = look_up(mut account, move waiting, calls, inbox) }
     }
 }

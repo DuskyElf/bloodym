@@ -67,7 +67,7 @@ test "broken lyrics are told and leave the songs up next, a broken queue leaves 
 test "a changed search and home are named, a playlist cut short is told and asked for anew" {
     provide { std.sys.Host, http.Client.Stub(.empty()) } {
         answer("search", "renamed_rows")
-        let found = run_search("sample")
+        let found = run_search(innertube.Account {}, "sample")
         assert found[0] is .SearchFailed(_) && warns_of(found[1], "search")
         answer("home", "renamed_sections")
         let home = HomeDesk {}
@@ -115,7 +115,7 @@ test "artists come before albums on one shelf and playlists fill the next" {
     provide { std.sys.Host, std.tasks.PoolTasks, http.Client.Stub(.empty()) } {
         for (path, id) in [("artists", "UC1"), ("albums", "MPREb1"), ("playlists", "VLPL1")] { http.ClientStubCtrl.on_post("/$path", 200, row_of(id)) }
         provide { PathOfFilter } {
-            let news = run_catalog("moon")
+            let news = run_catalog(innertube.Account {}, "moon")
             assert news is .SearchFound { query, shelves, fault } && query == "moon" && shelves.len() == 2 && fault.is_empty()
             if news is .SearchFound { shelves, .. } {
                 assert shelves[0].title == "Artists and albums" && card_ids(shelves[0]) == ["UC1", "MPREb1"]
@@ -128,10 +128,10 @@ test "artists come before albums on one shelf and playlists fill the next" {
 test "only the newest query is looked up, and a broken answer still ends the wait and is told" {
     provide { std.sys.Host, std.tasks.PoolTasks, Unseen, http.Client.Stub(.empty()) } {
         answer("search", "renamed_sections")
-        let queries = std.sync.Channel.unbounded<str>()
+        let queries = std.sync.Channel.unbounded<Call>()
         let inbox = std.sync.Channel.unbounded<core.Msg>()
-        let _ = queries.try_send("mo")
-        let _ = queries.try_send("moon")
+        let _ = queries.try_send(.Core(.Search { query: "mo" }))
+        let _ = queries.try_send(.Core(.Search { query: "moon" }))
         std.sync.Channel.close(queries)
         catalog_worker(queries, inbox)
         let news: Vec<core.Msg> = []
@@ -164,6 +164,97 @@ test "the channel list is asked for once per sign-in, not once per channel" {
         assert channel_asks() == 1
         settle(mut man, member)
         assert channel_asks() == 2
+    }
+}
+
+priv fn member() -> innertube.Account { innertube.Account.from_cookie("SID=s; SAPISID=k") }
+
+priv fn search_for(query: str) -> Call { .Core(.Search { query: query.clone() }) }
+
+priv fn cookies_sent() -> Vec<str> needs { http.ClientStubCtrl } {
+    [r.headers.get("Cookie") ?? "" for r in http.ClientStubCtrl.requests()]
+}
+
+priv fn queries_told(inbox: std.sync.Channel<core.Msg>) -> Vec<str> {
+    let news: Vec<core.Msg> = []
+    let _ = inbox.drain(mut news)
+    let told: Vec<str> = []
+    for msg in news { if msg is .SearchFound { query, .. } | .SearchFailed(query) { told.push(query.clone()) } }
+    told
+}
+
+priv fn catalog_answers(asked: Vec<Call>) -> Vec<str> needs { http.Client, std.sys.Clock, std.tasks.Tasks, Front } {
+    let calls = std.sync.Channel.unbounded<Call>()
+    let inbox = std.sync.Channel.unbounded<core.Msg>()
+    for call in asked { let _ = calls.try_send(call.clone()) }
+    std.sync.Channel.close(calls)
+    catalog_worker(calls, inbox)
+    let told = queries_told(inbox)
+    std.sync.Channel.release(move calls)
+    std.sync.Channel.release(move inbox)
+    told
+}
+
+test "a signed in search asks as the member and a guest search sends no cookie" {
+    provide { std.sys.Host, http.Client.Stub(.empty()) } {
+        let _ = run_search(member(), "moon")
+        let _ = run_search(innertube.Account {}, "moon")
+        let asked = http.ClientStubCtrl.requests()
+        assert asked.len() == 2
+        assert (asked[0].headers.get("Cookie") ?? "").contains("SAPISID=k")
+        assert (asked[0].headers.get("Authorization") ?? "").starts_with("SAPISIDHASH ")
+        assert !asked[1].headers.contains("Cookie") && !asked[1].headers.contains("Authorization")
+    }
+}
+
+test "the catalog asks as the member it was seated as" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Unseen, http.Client.Stub(.empty()) } {
+        assert catalog_answers([.Session(member()), search_for("moon")]) == ["moon"]
+        let sent = cookies_sent()
+        assert sent.len() == 3
+        for cookie in sent { assert cookie.contains("SAPISID=k") }
+    }
+}
+
+test "a search typed before the account changed is never sent as the new account" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Unseen, http.Client.Stub(.empty()) } {
+        assert catalog_answers([search_for("old"), .Session(member())]).is_empty()
+        assert catalog_answers([.Session(member()), search_for("old"), .Session(innertube.Account {})]).is_empty()
+        assert http.ClientStubCtrl.requests().is_empty()
+        assert pick_fast(mut MixDesk {}, [search_for("old"), .Mix { id: "PL1" }, .Session(member())]) == [Call.Mix { id: "PL1" }]
+    }
+}
+
+test "the same account seated again keeps the search that waits" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Unseen, http.Client.Stub(.empty()) } {
+        assert catalog_answers([search_for("moon"), .Session(innertube.Account {})]) == ["moon"]
+        assert pick_fast(mut MixDesk {}, [search_for("moon"), .Session(innertube.Account {})]) == [search_for("moon")]
+    }
+}
+
+priv layer SignsInMeanwhile(calls: std.sync.Channel<Call>): http.Client needs { http.Client } {
+    fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
+        let _ = calls.try_send(.Session(member()))
+        std.sync.Channel.close(calls)
+        http.Client.open(req)?
+    }
+    ..
+}
+
+test "an answer that comes after the account changed is not shown" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Unseen, http.Client.Stub(.empty()) } {
+        let l = Lanes.open()
+        defer l.release()
+        let calls = std.sync.Channel.unbounded<Call>()
+        let _ = calls.try_send(search_for("old"))
+        provide { SignsInMeanwhile(calls) } { catalog_worker(calls, l.inbox) }
+        let told = queries_told(l.inbox)
+        std.sync.Channel.release(move calls)
+        assert told.is_empty()
+        let desk = MixDesk {}
+        provide { SignsInMeanwhile(l.fast) } { flush_fast(mut desk, search_for("old"), l) }
+        assert queries_told(l.inbox).is_empty()
+        assert desk.account == member()
     }
 }
 
