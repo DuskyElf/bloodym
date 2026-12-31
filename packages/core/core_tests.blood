@@ -576,27 +576,36 @@ priv fn searches_asked(mut s: State) -> Vec<str> {
     out
 }
 
-test "a search still waiting when the account changes is asked again, a finished one is not" {
+test "a change of account ends the search, ignores its late replies and asks again only when told" {
     let s = State {}
     on(mut s, .SubmitSearch("moon"))
     assert searches_asked(mut s) == ["moon"]
     s.page = .Home
     on(mut s, .AccountChanged(.In))
-    assert searches_asked(mut s) == ["moon"] && s.searching && s.finding && s.page == .Home
-    on(mut s, .SearchLoaded { query: "moon", tracks: [] })
-    on(mut s, .SearchFound { query: "moon", shelves: [], fault: "" })
-    on(mut s, .AccountChanged(.Out))
-    assert searches_asked(mut s).is_empty() && !s.searching && !s.finding
+    assert searches_asked(mut s).is_empty() && !s.searching && !s.finding && s.page == .Home
+    on(mut s, .SearchFailed("moon"))
+    on(mut s, .SearchLoaded { query: "moon", tracks: sample_tracks() })
+    on(mut s, .SearchFound { query: "moon", shelves: [found_feed()], fault: "No answer" })
+    assert !s.search_failed && s.toast.is_empty() && s.lib.search_ids.is_empty() && s.lib.found.is_empty()
+    on(mut s, .SubmitSearch("moon"))
+    assert searches_asked(mut s) == ["moon"] && s.searching && s.finding
+    on(mut s, .SearchLoaded { query: "moon", tracks: sample_tracks() })
+    assert !s.searching && s.lib.search_ids.len() == 3
 }
 
-test "the answer for the new account replaces one for the old account that came late" {
-    let s = State {}
+test "a search outlives news of the same account, but not a switch of channel" {
+    let s = State { account: .Waiting }
     on(mut s, .SubmitSearch("moon"))
+    on(mut s, .AccountChanged(.Out))
+    assert s.searching && s.finding && s.query == "moon"
     on(mut s, .AccountChanged(.In))
-    on(mut s, .SearchFailed("moon"))
-    on(mut s, .SearchFound { query: "moon", shelves: [], fault: "" })
-    let album = Pick.Card(Card { id: "MPREb1", title: "Moon" })
-    on(mut s, .SearchLoaded { query: "moon", tracks: [] })
-    on(mut s, .SearchFound { query: "moon", shelves: [Feed { title: "Albums", shape: .Cards, picks: [move album] }], fault: "" })
-    assert !s.search_failed && s.lib.found.len() == 1
+    on(mut s, .ChannelsFound(sample_channels()))
+    on(mut s, .SubmitSearch("moon"))
+    s.account = .Waiting
+    on(mut s, .AccountChanged(.In))
+    assert s.searching && s.finding && s.query == "moon"
+    on(mut s, .SwitchChannel(sample_channels()[1].clone()))
+    let _ = searches_asked(mut s)
+    on(mut s, .AccountChanged(.In))
+    assert !s.searching && !s.finding && searches_asked(mut s).is_empty()
 }

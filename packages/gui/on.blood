@@ -162,9 +162,15 @@ priv fn door_news(door: Door, account: core.Account) -> str {
     }
 }
 
+priv fn drop_ask(mut s: State) {
+    s.ask_rev += 1
+    if s.core.page == .Search { open_results(mut s) }
+}
+
 priv fn pass_door(mut s: State, msg: core.Msg) {
     let .AccountChanged(account) = msg else { return }
     s.leaving = false
+    if s.core.changes_seat(account) { drop_ask(mut s) }
     let news = door_news(s.door, account)
     s.door = .Idle
     if !news.is_empty() { s.core.toast = news }

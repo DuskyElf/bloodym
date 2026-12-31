@@ -20,10 +20,17 @@ priv fn on_list(mut s: State, move msg: Msg) {
     }
 }
 
+priv fn State.seat_of(s: State, account: Account) -> Option<str> {
+    if account == .In { .Some(s.channel.clone()) } else { .None }
+}
+
+pub fn State.changes_seat(s: State, account: Account) -> bool { s.seat_of(account) != s.seat }
+
 priv fn on_account(mut s: State, account: Account) {
+    if s.changes_seat(account) { set_query(mut s, "") }
+    s.seat = s.seat_of(account)
     s.account = account
     s.mood = ""
-    if s.searching || s.finding { await_search(mut s) }
     if account == .Out {
         s.channels = []
         s.channel = ""
