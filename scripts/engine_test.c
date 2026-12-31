@@ -40,6 +40,19 @@ static int fake_timedwait(pthread_cond_t *cv, pthread_mutex_t *mu, const struct 
     return pthread_cond_wait(cv, mu);
 }
 
+#ifdef __linux__
+#include <stdatomic.h>
+#include <sys/resource.h>
+
+static atomic_int asked_nice;
+
+static int fake_setpriority(int which, id_t who, int nice_value) {
+    if (which == PRIO_PROCESS && who == 0) atomic_store(&asked_nice, nice_value);
+    return 0;
+}
+
+#define setpriority fake_setpriority
+#endif
 #define pthread_cond_timedwait fake_timedwait
 #include "engine.c"
 #undef NDEBUG
@@ -709,6 +722,12 @@ static void measure_latency(void) {
     report("lost output to next PCM", recovery);
 }
 
+static void the_audio_thread_asks_for_high_priority(void) {
+#ifdef __linux__
+    assert(atomic_load(&asked_nice) < 0);
+#endif
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     write_tone(tone, argv[1], "tone", BYM_RATE, 0, TONE_FRAMES);
@@ -716,6 +735,7 @@ int main(int argc, char **argv) {
     write_tone(first_half, argv[1], "first", BYM_RATE, 0, TONE_FRAMES / 2);
     write_tone(second_half, argv[1], "second", BYM_RATE, TONE_FRAMES / 2, TONE_FRAMES / 2);
     a_resampled_song_plays_to_its_last_frame();
+    the_audio_thread_asks_for_high_priority();
     a_seek_leaves_nothing_in_the_resampler();
     check_boundary();
     check_output_rates();
