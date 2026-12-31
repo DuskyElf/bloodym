@@ -5,6 +5,7 @@ pub enum Ask {
     LoadHome { mood: str },
     Search { query: str },
     FetchNext { video_id: str, radio: bool = false },
+    FetchStation { seed: str, next: str },
     FetchLyrics { video_id: str },
     ResolveAndPlay { track_idx: u32, video_id: str },
     Prefetch { video_id: str },
@@ -74,6 +75,7 @@ pub struct State {
     pub lib: Library = Library {}
     pub queue: Queue = Queue {}
     pub queue_from: str = ""
+    pub station: Station = Station {}
     pub play: PlayState = PlayState {}
     pub page: Page = .Home
     pub drawer: Drawer = .Queue

@@ -79,8 +79,9 @@ fn draw_side(mut v: ui.View<Msg>, look: Covers, s: State) {
 priv fn draw_side_row(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, x: Thing, open: f32) {
     let here = s.page_key() == x.key
     v.row_ix(i, ui.Box { h: px(SIDE_ROW), pad: ui.Insets.xy(10.0, 1.0) }) { v =>
-        v.row("in", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: pad(6.0, 0.0, 8.0, 0.0), style: v.style(choice(here)) }) { v =>
+        v.row("in", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: pad(6.0, 0.0, 8.0, 0.0), style: v.style(ui.Style { focus_for: v.scope_id().child("in"), ..choice(here) }) }) { v =>
             v.on_click(x.open.clone())
+            if x.open is .Open(_) { bind_nook(mut v, .Side { at: i }) }
             v.describe(0, x.title)
             v.stack("art", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
                 cover(mut v, look, "c", x.cover, x.title, 44.0, 7.0)
@@ -89,6 +90,7 @@ priv fn draw_side_row(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, x: Th
             words(mut v, "w", open) { v => draw_side_words(mut v, look, x, here, x.lit && s.sounding()) }
         }
     }
+    if x.open is .Open(card) { song_rolls(mut v, Aim { item: .Card(card.clone()) }) { dy => .SideScroll(dy) } }
 }
 
 priv fn draw_lit(mut v: ui.View<Msg>) {

@@ -7,7 +7,7 @@ priv const PHONE_UA: str = "com.google.android.apps.youtube.music/7.21.50 (Linux
 priv const PHONE_VERSION: str = "7.21.50"
 
 @derive(std.Json)
-priv struct WebClient {
+struct WebClient {
     clientName: str = "WEB_REMIX"
     clientVersion: str = "1.20261201.01.00"
     hl: str = "en"
@@ -15,7 +15,7 @@ priv struct WebClient {
 }
 
 @derive(std.Json)
-priv struct WebContext {
+struct WebContext {
     client: WebClient = WebClient {}
 }
 
@@ -40,7 +40,7 @@ priv struct MoodBody {
 }
 
 @derive(std.Json)
-priv struct MoreBody {
+struct MoreBody {
     context: WebContext = WebContext {}
     continuation: str
 }
@@ -76,7 +76,7 @@ priv struct NextBody {
 }
 
 @derive(std.Json)
-priv struct RadioBody {
+struct RadioBody {
     context: WebContext = WebContext {}
     videoId: str
     playlistId: str
@@ -84,7 +84,7 @@ priv struct RadioBody {
 }
 
 @derive(std.Json)
-priv struct MixBody {
+struct MixBody {
     context: WebContext = WebContext {}
     playlistId: str
     isAudioOnly: bool = true
@@ -247,7 +247,7 @@ pub fn fetch_next(video_id: str) -> NextResult needs { http.Client } fails { Err
 }
 
 pub fn fetch_radio(video_id: str) -> NextResult needs { http.Client } fails { Error } {
-    ask_next(std.json.encode(RadioBody { videoId: video_id.clone(), playlistId: "RDAMVM$video_id" }))?
+    ask_next(std.json.encode(RadioBody { videoId: video_id.clone(), playlistId: core.song_station(video_id) }))?
 }
 
 priv fn ask_next(body: str) -> NextResult needs { http.Client } fails { Error } {
@@ -266,7 +266,7 @@ pub fn fetch_more_songs(account: Account, next: str) -> SongPage needs { http.Cl
     fetch_songs(account, std.json.encode(MoreBody { continuation: next.clone() }))?
 }
 
-priv fn fetch_page_of(account: Account, id: str) -> Vec<u8> needs { http.Client, std.sys.Clock } fails { Error } {
+fn fetch_page_of(account: Account, id: str) -> Vec<u8> needs { http.Client, std.sys.Clock } fails { Error } {
     browse(account, std.json.encode(BrowseBody { browseId: id.clone() }))?
 }
 

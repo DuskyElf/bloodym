@@ -1,0 +1,40 @@
+namespace innertube
+
+priv const RADIO_PART: str = "this radio"
+priv const RADIO_MARKS: [str; 3] = ["RDAMVM", "RDAMPL", "RDEM"]
+
+pub struct StationPage {
+    pub tracks: Vec<core.Track> = []
+    pub next: str = ""
+}
+
+pub fn parse_artist_station(raw: [u8]) -> str {
+    text_in(std.json.Cursor.new(raw), "header.musicImmersiveHeaderRenderer.startRadioButton.buttonRenderer.navigationEndpoint.watchEndpoint", "playlistId")
+}
+
+pub fn station_of_list(id: str) -> str {
+    for mark in RADIO_MARKS { if id.starts_with(mark) { return id.clone() } }
+    "RDAMPL$id"
+}
+
+priv fn find_station(account: Account, seed: str) -> str needs { http.Client, std.sys.Clock } fails { Error } {
+    let is_artist = seed.starts_with("UC")
+    if !is_artist && !seed.starts_with("MPRE") { return station_of_list(seed) }
+    let raw = fetch_page_of(account, seed)?
+    let list = if is_artist { parse_artist_station(raw.view_of()) } else { parse_album_list(raw.view_of()) }
+    if list.is_empty() { fail change_in(RADIO_PART) }
+    station_of_list(list)
+}
+
+priv fn station_request(account: Account, seed: str) -> str needs { http.Client, std.sys.Clock } fails { Error } {
+    let song = core.station_song(seed)
+    if !song.is_empty() { return std.json.encode(RadioBody { videoId: song, playlistId: seed.clone() }) }
+    std.json.encode(MixBody { playlistId: find_station(account, seed)? })
+}
+
+pub fn fetch_station(account: Account, seed: str, next: str) -> StationPage needs { http.Client, std.sys.Clock } fails { Error } {
+    let body = if next.is_empty() { station_request(account, seed)? } else { std.json.encode(MoreBody { continuation: next.clone() }) }
+    let raw = post_as(account, "$ORIGIN/youtubei/v1/next?prettyPrint=false", body)?
+    let .Some(page) = parse_station(raw.view_of()) else { fail change_in(RADIO_PART) }
+    page
+}

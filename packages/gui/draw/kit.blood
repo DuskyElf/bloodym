@@ -195,12 +195,25 @@ fn rolls(mut v: ui.View<Msg>, send: f32 -> Msg) {
     v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(send(dy)) } else { .Pass } }
 }
 
+fn focus_ring(mut v: ui.View<Msg>, id: ui.Id, radius: f32) {
+    v.col("focus", ui.Box { h: .Fill, pad: ui.Insets.all(4.0) }) { v =>
+        v.decorative()
+        v.rect("r", ui.Box { h: .Fill, style: v.style(ui.Style { radius: std.f32.max(radius - 4.0, 0.0), focus_for: id }) })
+    }
+}
+
+fn bind_nook(mut v: ui.View<Msg>, nook: Nook) {
+    let id = v.scope_id()
+    v.on_key(ch('o'), ui.Mods {}, .NookMenu { nook, id })
+    v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .NookMenu { nook, id })
+}
+
 fn song_rolls(mut v: ui.View<Msg>, aim: Aim, send: f32 -> Msg) {
     v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(send(dy)) } else { menu_press(e, aim) } }
 }
 
 fn menu_press(e: ui.InputEvent, aim: Aim) -> ui.Reply<Msg> {
-    if e.kind is .Down { button: .Right, .. } { .Send(.Menu { aim, x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
+    if e.kind is .Down { button: .Right, .. } { .Send(.Menu { aim: aim.clone(), x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
 }
 
 fn field_style(size: f32, h: f32, face: u8) -> ui.Style {

@@ -18,7 +18,12 @@ pub enum Msg {
     FocusLines,
     StepLine(i64),
     PlayLine,
-    OpenMenu { song: u32, line: Option<u64> },
+    OpenMenu { item: Item, line: Option<u64> },
+    StartRadio(Item),
+    RadioSelected,
+    RadioNow,
+    StationLoaded { seed: str, tracks: Vec<Track>, next: str },
+    StationFailed { seed: str, detail: str },
     MenuSelected,
     MenuNow,
     TogglePlay,
@@ -98,7 +103,8 @@ priv fn show_track(mut s: State, idx: u32, at_ms: u64) -> Option<str> {
 }
 
 priv fn ask_about(mut s: State, vid: str) {
-    s.asks.push(.FetchNext { video_id: vid.clone(), radio: s.runs_out() })
+    s.asks.push(.FetchNext { video_id: vid.clone(), radio: s.runs_out() && s.station.seed.is_empty() })
+    tune(mut s)
     s.lyrics_loading = false
     request_lyrics(mut s, vid)
 }
@@ -251,6 +257,7 @@ priv fn step_queue(mut s: State, manual: bool, forward: bool) {
         s.play.pos_ms = 0
         drop_stream(mut s)
         s.orders.push(.Stop)
+        if s.play.starved { give_up_station(mut s) }
     }
 }
 
@@ -303,7 +310,7 @@ priv fn activate_selected(mut s: State) {
 }
 
 priv fn play_single(mut s: State, idx: u32) {
-    s.queue_from = ""
+    leave_queue(mut s)
     s.queue.start([idx], 0)
     request_track_play(mut s, idx)
 }
@@ -319,10 +326,12 @@ priv fn on_queue_ctl(mut s: State, move msg: Msg) {
 
 priv fn cycle_repeat(mut s: State) {
     s.queue.cycle_repeat()
-    if s.play.track is .Some(_) && s.runs_out() { s.asks.push(.FetchNext { video_id: s.now_id(), radio: true }) }
+    tune(mut s)
+    if s.play.track is .Some(_) && s.runs_out() && s.station.seed.is_empty() { s.asks.push(.FetchNext { video_id: s.now_id(), radio: true }) }
 }
 
 priv fn play_at_page_index(mut s: State, idx: u64) {
+    if s.page == .Search && idx < s.lib.search_ids.len() { return start_radio(mut s, .Song(s.lib.search_ids[idx])) }
     play_list_at(mut s, s.visible_tracks(), idx)
     if s.page != .Mix || s.lib.mix.tracks.is_empty() { return }
     s.queue_from = s.lib.mix.card.id.clone()
@@ -441,8 +450,10 @@ priv fn on_next_loaded(mut s: State, video_id: str, move tracks: Vec<Track>) {
     go_on(mut s)
 }
 
-priv fn go_on(mut s: State) {
-    if s.play.starved && s.queue.lines() > 0 { return step_queue(mut s, true, true) }
+fn State.resumes(s: State) -> bool { s.play.starved && s.queue.lines() > 0 }
+
+fn go_on(mut s: State) {
+    if s.resumes() { return step_queue(mut s, true, true) }
     prefetch_upcoming(mut s)
 }
 
@@ -660,6 +671,11 @@ priv fn route(mut s: State, move msg: Msg) {
     if is_home_msg(msg) { return on_home(mut s, move msg) }
     if is_channel_msg(msg) { return on_channel(mut s, move msg) }
     if is_line_msg(msg) { return on_line(mut s, move msg) }
+    if is_station_msg(msg) { return on_station(mut s, move msg) }
+    on_worker_or_user(mut s, move msg)
+}
+
+priv fn on_worker_or_user(mut s: State, move msg: Msg) {
     if is_worker_net(msg) || is_worker_media(msg) {
         on_worker(mut s, move msg)
     } else {
