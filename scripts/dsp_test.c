@@ -483,7 +483,7 @@ static void custom_starts_flat(void) {
 
 static double steepest(const float *pcm, int32_t from, int32_t to) {
     double step = 0.0;
-    for (int32_t i = from + 1; i < to; i++) step = fmax(step, fabs((double)pcm[i * 2] - pcm[i * 2 - 2]));
+    for (int32_t i = from * 2 + 2; i < to * 2; i++) step = fmax(step, fabs((double)pcm[i] - pcm[i - 2]));
     return step;
 }
 
@@ -527,6 +527,44 @@ static void switch_smoothly(int32_t from, int32_t to) {
 static void switching_presets_never_clicks(void) {
     for (int32_t pair = 0; pair < BYM_EQ_COUNT * BYM_EQ_COUNT; pair++) {
         switch_smoothly(pair / BYM_EQ_COUNT, pair % BYM_EQ_COUNT);
+    }
+}
+
+static void feed_smoothly(int32_t from, int32_t to, double right) {
+    float *pcm = sine(RATE, SECOND, 50, 0.5, right);
+    double slope = steepest(pcm, 0, SECOND);
+    for (int32_t at = SECOND / 2; at < SECOND / 2 + 960; at += 120) {
+        BymDsp *dsp = dsp_with(RATE, (BymDspOpts){ .crossfeed = from });
+        float *out = copy_of(pcm, SECOND);
+        bym_dsp_process(dsp, out, at, 100, 0);
+        bym_dsp_set_opts(dsp, (BymDspOpts){ .crossfeed = to });
+        bym_dsp_process(dsp, out + at * 2, 240, 100, 0);
+        bym_dsp_set_opts(dsp, (BymDspOpts){ .crossfeed = from });
+        bym_dsp_process(dsp, out + (at + 240) * 2, SECOND - at - 240, 100, 0);
+        assert(steepest(out, 0, SECOND) < slope * 2);
+        free(out);
+        bym_dsp_free(dsp);
+    }
+    free(pcm);
+}
+
+static void switching_crossfeed_never_clicks(void) {
+    for (int32_t pair = 0; pair < BYM_XFEED_COUNT * BYM_XFEED_COUNT; pair++) {
+        feed_smoothly(pair / BYM_XFEED_COUNT, pair % BYM_XFEED_COUNT, 0.5);
+        feed_smoothly(pair / BYM_XFEED_COUNT, pair % BYM_XFEED_COUNT, 0.0);
+    }
+}
+
+static void turning_crossfeed_off_becomes_bit_exact(void) {
+    for (int32_t mode = 1; mode < BYM_XFEED_COUNT; mode++) {
+        BymDsp *dsp = dsp_with(RATE, (BymDspOpts){ .crossfeed = mode });
+        float *pcm = noise(SECOND, 0.5);
+        bym_dsp_process(dsp, pcm, SECOND, 100, 0);
+        bym_dsp_set_opts(dsp, UNLIMITED);
+        bym_dsp_process(dsp, pcm, RATE / 50, 100, 0);
+        assert_untouched(dsp, 1.0);
+        free(pcm);
+        bym_dsp_free(dsp);
     }
 }
 
@@ -624,6 +662,8 @@ int main(void) {
     custom_starts_flat();
     dragging_a_custom_band_never_clicks();
     switching_presets_never_clicks();
+    switching_crossfeed_never_clicks();
+    turning_crossfeed_off_becomes_bit_exact();
     turning_the_equalizer_off_becomes_bit_exact();
     wild_bands_are_clamped();
     a_reset_forgets_live_edits_but_keeps_the_bands();
