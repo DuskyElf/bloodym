@@ -36,27 +36,39 @@ fn draw_badge(mut v: ui.View<Msg>, look: Covers, s: State) {
     }
 }
 
-priv fn carry_msg(e: ui.DragEvent, song: u32, from: u64, lines: u64) -> Msg {
+priv const CARRY_FROM: f32 = 4.0
+
+priv fn carry_to(e: ui.DragEvent, from: u64, lines: u64) -> u64 {
     let last = std.num.max(lines, 1) - 1
-    let to = std.f32.clamp(from.to_f32() + std.f32.round(e.dy / QUEUE_ROW), 0.0, last.to_f32()).to_u64()
+    std.f32.clamp(from.to_f32() + std.f32.round(e.dy / QUEUE_ROW), 0.0, last.to_f32()).to_u64()
+}
+
+priv fn drop_msg(e: ui.DragEvent, held: bool, from: u64) -> Option<Msg> {
+    if held { return .Some(.PutDown) }
+    if has_moved(e) { .None } else { .Some(.Core(.SkipAhead(from + 1))) }
+}
+
+priv fn has_moved(e: ui.DragEvent) -> bool { std.f32.max(std.f32.abs(e.dx), std.f32.abs(e.dy)) >= CARRY_FROM }
+
+priv fn drag_line(e: ui.DragEvent, s: State, song: u32, from: u64) -> Option<Msg> {
+    let held = s.carry is .Some(_)
     match e.kind {
-        .End => .PutDown
-        .Cancel => .LetLine
-        _ => .Carry(Carry { song, from, to })
+        .Start | .Cancel => .Some(.LetLine)
+        .End => drop_msg(e, held, from)
+        _ => if held || has_moved(e) { .Some(.Carry(Carry { song, from, to: carry_to(e, from, s.line_count()) })) } else { .None }
     }
 }
 
-priv fn draw_line_end(mut v: ui.View<Msg>, look: Covers, s: State, t: core.Track, i: u64, over: bool) {
-    let held = s.carry is .Some(c) && c.from == i
-    if !over && !held { return v.text_box("l", core.format_clock(t.duration_ms), px(44.0), px(19.0), v.style(digits(13.0, FAINT, .Right))) }
-    let up = s.core.queue.upcoming(i + 1)
-    if i >= up.len() { return }
-    v.stack("grip", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
-        unseen(mut v, "b", "Drag to reorder", bare(), .Nothing)
-        v.on_drag { e => .Some(carry_msg(e, up[i], i, s.line_count())) }
-        sign(mut v, look, "i", "grip", 44.0, 18.0, if held { TEXT } else { DIM })
-        v.decorative()
-    }
+priv fn State.song_from(s: State, i: u64, shown: u32) -> u32 { if s.carry is .Some(c) && c.from == i { c.song } else { shown } }
+
+priv fn State.grip_ink(s: State, i: u64, over: bool) -> Option<u32> {
+    let .Some(c) = s.carry else { return if over { .Some(DIM) } else { .None } }
+    if c.to == i { .Some(TEXT) } else { .None }
+}
+
+priv fn draw_line_end(mut v: ui.View<Msg>, look: Covers, t: core.Track, grip: Option<u32>) {
+    let .Some(rgb) = grip else { return v.text_box("l", core.format_clock(t.duration_ms), px(44.0), px(19.0), v.style(digits(13.0, FAINT, .Right))) }
+    sign(mut v, look, "grip", "grip", 44.0, 18.0, rgb)
 }
 
 priv fn bind_line_keys(mut v: ui.View<Msg>, idx: u32, i: u64, lines: u64) {
@@ -69,18 +81,19 @@ priv fn bind_line_keys(mut v: ui.View<Msg>, idx: u32, i: u64, lines: u64) {
 
 priv fn draw_line(mut v: ui.View<Msg>, look: Covers, s: State, idx: u32, i: u64) {
     let .Some(t) = s.track(idx) else { return }
-    let over = v.hover_within(v.scope_id().index(i))
     let landing = s.carry is .Some(c) && c.to == i
+    let grip = s.grip_ink(i, v.hover_within(v.scope_id().index(i)))
     let st = ui.Style { radius: 8.0, bg: .Some(white(if landing { 0.16 } else { 0.0 })), hover_bg: .Some(white(if landing { 0.16 } else { 0.07 })) }
     v.row_ix(i, ui.Box { h: px(QUEUE_ROW), gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(st) }) { v =>
         v.on_click(.Core(.SkipAhead(i + 1)))
+        v.on_drag { e => drag_line(e, s, s.song_from(i, idx), i) }
         bind_line_keys(mut v, idx, i, s.line_count())
         cover(mut v, look, "c", t.cover_url, t.album, 44.0, 4.0)
         v.col("w", ui.Box { gap: 0.0 }) { v =>
             line(mut v, "t", t.title, .Fill, type_of(15.0, REGULAR, TEXT))
             line(mut v, "b", t.artist, .Fill, type_of(14.0, REGULAR, DIM))
         }
-        draw_line_end(mut v, look, s, t, i, over)
+        draw_line_end(mut v, look, t, grip)
     }
     song_rolls(mut v, Aim { item: .Song(idx), line: .Some(i) }) { dy => .RightScroll(dy) }
 }
