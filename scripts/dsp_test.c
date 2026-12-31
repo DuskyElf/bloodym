@@ -483,7 +483,7 @@ static void custom_starts_flat(void) {
 
 static double steepest(const float *pcm, int32_t from, int32_t to) {
     double step = 0.0;
-    for (int32_t i = from + 1; i < to; i++) step = fmax(step, fabs((double)pcm[i * 2] - pcm[i * 2 - 2]));
+    for (int32_t i = from * 2 + 2; i < to * 2; i++) step = fmax(step, fabs((double)pcm[i] - pcm[i - 2]));
     return step;
 }
 
@@ -527,6 +527,35 @@ static void switch_smoothly(int32_t from, int32_t to) {
 static void switching_presets_never_clicks(void) {
     for (int32_t pair = 0; pair < BYM_EQ_COUNT * BYM_EQ_COUNT; pair++) {
         switch_smoothly(pair / BYM_EQ_COUNT, pair % BYM_EQ_COUNT);
+    }
+}
+
+static void switching_crossfeed_never_clicks(void) {
+    const int32_t modes[] = { BYM_XFEED_DEFAULT, BYM_XFEED_CMOY, BYM_XFEED_OFF };
+    const int32_t crest = 240, hold = 12000, frames = crest + 3 * hold;
+    float *pcm = sine(RATE, frames, 50, 0.5, 0.0);
+    double slope = steepest(pcm, 0, frames);
+    BymDsp *dsp = dsp_with(RATE, (BymDspOpts){ .crossfeed = BYM_XFEED_OFF });
+    bym_dsp_process(dsp, pcm, crest, 100, 0);
+    for (int i = 0; i < 3; i++) {
+        bym_dsp_set_opts(dsp, (BymDspOpts){ .crossfeed = modes[i] });
+        bym_dsp_process(dsp, pcm + (crest + i * hold) * 2, hold, 100, 0);
+    }
+    assert(steepest(pcm, 0, frames) < slope * 2);
+    free(pcm);
+    bym_dsp_free(dsp);
+}
+
+static void turning_crossfeed_off_becomes_bit_exact(void) {
+    for (int32_t mode = 1; mode < BYM_XFEED_COUNT; mode++) {
+        BymDsp *dsp = dsp_with(RATE, (BymDspOpts){ .crossfeed = mode });
+        float *pcm = noise(SECOND, 0.5);
+        bym_dsp_process(dsp, pcm, SECOND, 100, 0);
+        bym_dsp_set_opts(dsp, UNLIMITED);
+        bym_dsp_process(dsp, pcm, RATE / 50, 100, 0);
+        assert_untouched(dsp, 1.0);
+        free(pcm);
+        bym_dsp_free(dsp);
     }
 }
 
@@ -624,6 +653,8 @@ int main(void) {
     custom_starts_flat();
     dragging_a_custom_band_never_clicks();
     switching_presets_never_clicks();
+    switching_crossfeed_never_clicks();
+    turning_crossfeed_off_becomes_bit_exact();
     turning_the_equalizer_off_becomes_bit_exact();
     wild_bands_are_clamped();
     a_reset_forgets_live_edits_but_keeps_the_bands();

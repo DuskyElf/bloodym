@@ -56,6 +56,13 @@ typedef struct {
     double a0_lo, b1_lo;
     double a0_hi, a1_hi, b1_hi;
     double gain;
+    double mix;
+} FeedCoeffs;
+
+typedef struct {
+    FeedCoeffs now;
+    FeedCoeffs goal;
+    int32_t glide;
     double lo[2];
     double hi[2];
     double last[2];
@@ -314,22 +321,52 @@ static void settle_eq(BymDsp *dsp) {
     dsp->glide = 0;
 }
 
-static void configure_crossfeed(BymDsp *dsp) {
-    Feed feed = FEEDS[dsp->opts.crossfeed];
+static FeedCoeffs design_feed(Feed feed, int32_t rate) {
     double low_db = feed.db * -5.0 / 6.0 - 3.0;
     double low = from_db(low_db);
     double high = 1.0 - from_db(feed.db / 6.0 - 3.0);
     double high_hz = feed.hz * pow(2.0, (low_db - 20.0 * log10(high)) / 12.0);
-    double low_pole = exp(-BYM_TAU * feed.hz / dsp->rate);
-    double high_pole = exp(-BYM_TAU * high_hz / dsp->rate);
-    dsp->crossfeed = (Crossfeed){
+    double low_pole = exp(-BYM_TAU * feed.hz / rate);
+    double high_pole = exp(-BYM_TAU * high_hz / rate);
+    return (FeedCoeffs){
         .a0_lo = low * (1.0 - low_pole),
         .b1_lo = low_pole,
         .a0_hi = 1.0 - high * (1.0 - high_pole),
         .a1_hi = -high_pole,
         .b1_hi = high_pole,
         .gain = 1.0 / (1.0 - high + low),
+        .mix = 1.0,
     };
+}
+
+static void clear_crossfeed(Crossfeed *x) {
+    memset(x->lo, 0, sizeof(x->lo));
+    memset(x->hi, 0, sizeof(x->hi));
+    memset(x->last, 0, sizeof(x->last));
+}
+
+static void start_crossfeed(Crossfeed *x) {
+    x->now = x->goal;
+    x->now.mix = 0.0;
+    clear_crossfeed(x);
+}
+
+static void aim_crossfeed(BymDsp *dsp) {
+    Crossfeed *x = &dsp->crossfeed;
+    int32_t is_off = dsp->opts.crossfeed == BYM_XFEED_OFF;
+    x->goal = is_off ? x->now : design_feed(FEEDS[dsp->opts.crossfeed], dsp->rate);
+    if (is_off) x->goal.mix = 0.0;
+    if (x->now.mix == 0.0) start_crossfeed(x);
+    x->glide = (int32_t)(BYM_GLIDE_SECONDS * dsp->rate);
+}
+
+static void settle_crossfeed(Crossfeed *x) {
+    x->now = x->goal;
+    x->glide = 0;
+}
+
+static int32_t is_feeding(const Crossfeed *x) {
+    return x->now.mix != 0.0 || x->goal.mix != 0.0;
 }
 
 static void configure_rate(BymDsp *dsp, int32_t rate) {
@@ -337,7 +374,7 @@ static void configure_rate(BymDsp *dsp, int32_t rate) {
     dsp->ramp = smoothing(BYM_RAMP_SECONDS, rate);
     dsp->release = smoothing(BYM_LIMIT_RELEASE_SECONDS, rate);
     aim_eq(dsp);
-    configure_crossfeed(dsp);
+    aim_crossfeed(dsp);
 }
 
 BymDsp *bym_dsp_new(int32_t sample_rate) {
@@ -356,12 +393,6 @@ void bym_dsp_free(BymDsp *dsp) {
 static void clear_eq(BymDsp *dsp) {
     memset(dsp->bands, 0, sizeof(dsp->bands));
     aim_bands(dsp);
-}
-
-static void clear_crossfeed(Crossfeed *x) {
-    memset(x->lo, 0, sizeof(x->lo));
-    memset(x->hi, 0, sizeof(x->hi));
-    memset(x->last, 0, sizeof(x->last));
 }
 
 void bym_dsp_reset(BymDsp *dsp) {
@@ -385,7 +416,7 @@ void bym_dsp_set_opts(BymDsp *dsp, BymDspOpts opts) {
     opts.crossfeed = known_or_off(opts.crossfeed, BYM_XFEED_COUNT);
     dsp->opts = opts;
     if (opts.eq_preset != before.eq_preset) aim_eq(dsp);
-    if (opts.crossfeed != before.crossfeed) configure_crossfeed(dsp);
+    if (opts.crossfeed != before.crossfeed) aim_crossfeed(dsp);
     if (!opts.limiter) dsp->envelope = 1.0;
 }
 
@@ -428,6 +459,7 @@ static void aim_gains(BymDsp *dsp, int32_t volume_pct, int32_t muted) {
     dsp->track.current = dsp->track.target;
     dsp->volume.current = dsp->volume.target;
     settle_eq(dsp);
+    settle_crossfeed(&dsp->crossfeed);
     dsp->primed = 1;
 }
 
@@ -475,15 +507,32 @@ static void apply_eq(BymDsp *dsp, double frame[2]) {
     }
 }
 
+static void glide_crossfeed(Crossfeed *x) {
+    if (x->glide == 0) return;
+    double share = 1.0 / x->glide;
+    x->now.a0_lo += (x->goal.a0_lo - x->now.a0_lo) * share;
+    x->now.b1_lo += (x->goal.b1_lo - x->now.b1_lo) * share;
+    x->now.a0_hi += (x->goal.a0_hi - x->now.a0_hi) * share;
+    x->now.a1_hi += (x->goal.a1_hi - x->now.a1_hi) * share;
+    x->now.b1_hi += (x->goal.b1_hi - x->now.b1_hi) * share;
+    x->now.gain += (x->goal.gain - x->now.gain) * share;
+    x->now.mix += (x->goal.mix - x->now.mix) * share;
+    x->glide--;
+}
+
 static void apply_crossfeed(Crossfeed *x, double frame[2]) {
+    glide_crossfeed(x);
+    const FeedCoeffs *f = &x->now;
     for (int side = 0; side < 2; side++) {
         double in = frame[side];
-        x->lo[side] = x->a0_lo * in + x->b1_lo * x->lo[side];
-        x->hi[side] = x->a0_hi * in + x->a1_hi * x->last[side] + x->b1_hi * x->hi[side];
+        x->lo[side] = f->a0_lo * in + f->b1_lo * x->lo[side];
+        x->hi[side] = f->a0_hi * in + f->a1_hi * x->last[side] + f->b1_hi * x->hi[side];
         x->last[side] = in;
     }
-    frame[0] = (x->hi[0] + x->lo[1]) * x->gain;
-    frame[1] = (x->hi[1] + x->lo[0]) * x->gain;
+    double wet = f->gain * f->mix;
+    double dry = 1.0 - f->mix;
+    frame[0] = (x->hi[0] + x->lo[1]) * wet + frame[0] * dry;
+    frame[1] = (x->hi[1] + x->lo[0]) * wet + frame[1] * dry;
 }
 
 static double limit_target(double peak) {
@@ -532,7 +581,7 @@ static void process_frame(BymDsp *dsp, float *pcm) {
     double frame[2] = { finite_or_silent(pcm[0]), finite_or_silent(pcm[1]) };
     scale(frame, step_gain(&dsp->track, dsp->ramp) * next_preamp(dsp));
     if (dsp->eq_on) apply_eq(dsp, frame);
-    if (dsp->opts.crossfeed != BYM_XFEED_OFF) apply_crossfeed(&dsp->crossfeed, frame);
+    if (is_feeding(&dsp->crossfeed)) apply_crossfeed(&dsp->crossfeed, frame);
     scale(frame, step_gain(&dsp->volume, dsp->ramp));
     if (dsp->opts.limiter) apply_limiter(dsp, frame);
     pcm[0] = (float)frame[0];
@@ -540,7 +589,7 @@ static void process_frame(BymDsp *dsp, float *pcm) {
 }
 
 static int32_t is_steady_plain(const BymDsp *dsp) {
-    return !dsp->eq_on && dsp->opts.crossfeed == BYM_XFEED_OFF
+    return !dsp->eq_on && !is_feeding(&dsp->crossfeed)
         && dsp->track.current == dsp->track.target
         && dsp->preamp.current == dsp->preamp.target
         && dsp->volume.current == dsp->volume.target;
