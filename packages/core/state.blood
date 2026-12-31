@@ -99,6 +99,7 @@ pub struct State {
     pub takes: u64 = 0
     pub ahead: Option<Ahead> = .None
     pub account: Account = .Off
+    pub seat: Option<str> = .None
     pub plan: Plan = .Unknown
     pub profile: Profile = Profile {}
     pub channels: Vec<Channel> = []

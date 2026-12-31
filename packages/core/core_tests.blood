@@ -569,3 +569,43 @@ test "artists and albums are awaited until the active query is answered, even wi
     on(mut s, .SearchFound { query: "abc", shelves: [], fault: "No answer" })
     assert !s.finding && s.toast == "No answer"
 }
+
+priv fn searches_asked(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for ask in std.mem.replace(mut s.asks, []) { if ask is .Search { query } { out.push(query.clone()) } }
+    out
+}
+
+test "a change of account ends the search, ignores its late replies and asks again only when told" {
+    let s = State {}
+    on(mut s, .SubmitSearch("moon"))
+    assert searches_asked(mut s) == ["moon"]
+    s.page = .Home
+    on(mut s, .AccountChanged(.In))
+    assert searches_asked(mut s).is_empty() && !s.searching && !s.finding && s.page == .Home
+    on(mut s, .SearchFailed("moon"))
+    on(mut s, .SearchLoaded { query: "moon", tracks: sample_tracks() })
+    on(mut s, .SearchFound { query: "moon", shelves: [found_feed()], fault: "No answer" })
+    assert !s.search_failed && s.toast.is_empty() && s.lib.search_ids.is_empty() && s.lib.found.is_empty()
+    on(mut s, .SubmitSearch("moon"))
+    assert searches_asked(mut s) == ["moon"] && s.searching && s.finding
+    on(mut s, .SearchLoaded { query: "moon", tracks: sample_tracks() })
+    assert !s.searching && s.lib.search_ids.len() == 3
+}
+
+test "a search outlives news of the same account, but not a switch of channel" {
+    let s = State { account: .Waiting }
+    on(mut s, .SubmitSearch("moon"))
+    on(mut s, .AccountChanged(.Out))
+    assert s.searching && s.finding && s.query == "moon"
+    on(mut s, .AccountChanged(.In))
+    on(mut s, .ChannelsFound(sample_channels()))
+    on(mut s, .SubmitSearch("moon"))
+    s.account = .Waiting
+    on(mut s, .AccountChanged(.In))
+    assert s.searching && s.finding && s.query == "moon"
+    on(mut s, .SwitchChannel(sample_channels()[1].clone()))
+    let _ = searches_asked(mut s)
+    on(mut s, .AccountChanged(.In))
+    assert !s.searching && !s.finding && searches_asked(mut s).is_empty()
+}
