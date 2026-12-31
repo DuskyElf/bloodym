@@ -609,3 +609,282 @@ test "a search outlives news of the same account, but not a switch of channel" {
     on(mut s, .AccountChanged(.In))
     assert !s.searching && !s.finding && searches_asked(mut s).is_empty()
 }
+
+priv fn after_audio(msg: Msg) -> State {
+    let s = State {}
+    on(mut s, msg.clone())
+    s
+}
+
+test "audio presets have fixed codes, cycle through all, and carry their names" {
+    let eq: EqPreset = .Flat
+    let labels: Vec<str> = []
+    let cards: Vec<(str, str, str)> = []
+    for i in 0..EQ_PRESETS.len() {
+        assert eq.code() == i.to_i32() && eq == EQ_PRESETS[i]
+        labels.push(eq.label())
+        cards.push((eq.card_label(), eq.subtitle(), eq.icon()))
+        eq = eq.next()
+    }
+    assert eq == .Flat
+    assert labels == ["Flat", "Harman Neutral", "Warm", "Vocal", "AirPods Pro", "Sony XM", "HD 650", "Custom"]
+    assert cards == [
+        ("Flat", "Bypass", "eq-flat"),
+        ("Harman", "Target curve", "eq-harman"),
+        ("Warm", "Rich bass", "eq-warm"),
+        ("Vocal", "Clear voice", "eq-vocal"),
+        ("AirPods Pro", "AutoEQ", "eq-airpods"),
+        ("Sony XM", "AutoEQ", "eq-sony"),
+        ("HD 650", "AutoEQ", "eq-hd650"),
+        ("Custom", "10-band", "eq-custom"),
+    ]
+    let feed: Crossfeed = .Off
+    let names: Vec<str> = []
+    let feed_cards: Vec<(str, str)> = []
+    for i in 0..CROSSFEEDS.len() {
+        assert feed.code() == i.to_i32() && feed == CROSSFEEDS[i]
+        names.push(feed.label())
+        feed_cards.push((feed.subtitle(), feed.icon()))
+        feed = feed.next()
+    }
+    assert feed == .Off
+    assert names == ["Off", "Natural", "Cmoy", "Subtle"]
+    assert feed_cards == [("Discrete", "xf-off"), ("700 Hz blend", "xf-natural"), ("Warm stage", "xf-cmoy"), ("650 Hz wide", "xf-subtle")]
+}
+
+test "sound starts normalized and limited, with no shaping" {
+    let a = State {}.audio
+    assert a.normalize && a.limiter
+    assert a.eq == .Flat && a.crossfeed == .Off
+}
+
+test "every sound setting changes the state, reaches the player, and names itself" {
+    let base = AudioSettings {}
+    let cases: Vec<(Msg, AudioSettings, str)> = [
+        (.ToggleNormalize, AudioSettings { normalize: false, ..base.clone() }, "Loudness normalization off"),
+        (.ToggleLimiter, AudioSettings { limiter: false, ..base.clone() }, "Anti-clipping limiter off"),
+        (.SetEq(.HD650), AudioSettings { eq: .HD650, ..base.clone() }, "EQ: HD 650"),
+        (.CycleEq, AudioSettings { eq: .Harman, ..base.clone() }, "EQ: Harman Neutral"),
+        (.SetCrossfeed(.Meier), AudioSettings { crossfeed: .Meier, ..base.clone() }, "Crossfeed: Subtle"),
+        (.CycleCrossfeed, AudioSettings { crossfeed: .Default, ..base.clone() }, "Crossfeed: Natural"),
+    ]
+    for (msg, audio, toast) in cases {
+        let s = after_audio(msg)
+        assert(s.audio == audio && s.orders == [Order.SetAudio(audio.clone())])
+        assert s.toast == toast
+    }
+}
+
+test "the loudness of a stream goes with the order to play it and to prepare it" {
+    let s = State {}
+    let ids = [s.lib.intern(t.clone()) for t in sample_tracks()]
+    on(mut s, .PlayTrack(ids[0]))
+    on(mut s, .StreamResolved { track_idx: ids[0], video_id: "vid1", info: StreamInfo { url: "a", loudness_mdb: 5230, has_loudness: true } })
+    assert s.orders.contains(.PlayUrl { take: s.play.take, url: "a", user_agent: "", loudness_mdb: 5230, has_loudness: true })
+    assert s.loudness_text() == "Turned down 5.2 dB"
+    on(mut s, .ToggleNormalize)
+    assert s.loudness_text() == "5.2 dB over target"
+    s.queue.start([ids[0], ids[1]], 0)
+    s.cache_stream("vid2", StreamInfo { url: "b", loudness_mdb: -900, has_loudness: true, expires_at_s: 600 })
+    on(mut s, .AudioTick { take: s.play.take, status: .Playing, pos_ms: 429_000, dur_ms: 430_000 })
+    assert s.orders.contains(.Prepare { take: s.takes, url: "b", user_agent: "", loudness_mdb: -900, has_loudness: true })
+}
+
+test "the output the player reports is shown with its rate" {
+    let s = State {}
+    assert s.output_text() == "idle"
+    on(mut s, .AudioOutput { output_rate: 44_100 })
+    assert(s.play.output_rate == 44_100 && s.output_text() == "44.1 kHz")
+    on(mut s, .AudioOutput { output_rate: 48_000 })
+    assert s.output_text() == "48 kHz"
+}
+
+test "sound settings survive a restart, and settings from before them still load" {
+    provide { std.sys.MemFs } {
+        let s = after_audio(.SetEq(.SonyXM))
+        on(mut s, .SetCrossfeed(.Cmoy))
+        on(mut s, .ToggleLimiter)
+        on(mut s, .SetEqBandGain { band: 3, gain: -45 })
+        s.save_dir("/cfg")?
+        assert State.load_dir("/cfg").audio == s.audio
+        assert s.audio.eq == .Custom && s.audio.custom_eq[3].gain == -45
+        let old = r#"{"volume":65,"muted":false,"shuffle":false,"repeat":"Off","side_compact":false,"side_w":272,"drawer":"Queue","last_track_id":"","last_pos_ms":0}"#
+        std.sys.write_text("/cfg/state.json", old)?
+        let restored = State.load_dir("/cfg")
+        assert(restored.play.volume == 65 && restored.audio == AudioSettings {})
+    }
+}
+
+test "saved sound settings that still name exclusive mode load without it" {
+    provide { std.sys.MemFs } {
+        let old = r#"{"volume":65,"last_track_id":"","last_pos_ms":0,"audio":{"exclusive":true,"normalize":false,"limiter":false,"eq":"SonyXM","crossfeed":"Cmoy"}}"#
+        let s = State {}
+        s.save_dir("/cfg")?
+        std.sys.write_text("/cfg/state.json", old)?
+        s = State.load_dir("/cfg")
+        assert(s.play.volume == 65 && s.toast.is_empty())
+        assert s.audio == AudioSettings { normalize: false, limiter: false, eq: .SonyXM, crossfeed: .Cmoy }
+        s.save_dir("/cfg")?
+        assert !std.sys.Fs.read_text("/cfg/state.json")?.contains("exclusive")
+    }
+}
+
+test "the palette finds every sound setting and preset" {
+    let s = State {}
+    for (words, msg) in [("eq", Msg.CycleEq), ("crossfeed", .CycleCrossfeed), ("limiter", .ToggleLimiter), ("loudness", .ToggleNormalize), ("sound", .ToggleDrawer(.Audio)), ("eq hd", .SetEq(.HD650)), ("eq: custom", .SetEq(.Custom)), ("reset custom", .ResetCustomEq), ("crossfeed cmoy", .SetCrossfeed(.Cmoy))] {
+        assert build_palette(s, words).found.any({ h => h.msg == msg })
+    }
+    assert !build_palette(s, "").found.any({ h => h.msg == .SetEq(.Flat) })
+    assert !sound_commands(s).any({ h => std.text.lower(h.label).contains("sh") })
+    assert !preset_commands().any({ h => std.text.lower(h.label).contains("sh") })
+}
+
+test "equalizer shapes have fixed codes, cycle, and carry their names" {
+    let shape: EqShape = .LowShelf
+    let names: Vec<(i32, str, str)> = []
+    for _ in 0..3 {
+        names.push((shape.code(), shape.short_label(), shape.label()))
+        shape = shape.next()
+    }
+    assert shape == .LowShelf
+    assert names == [(0, "LS", "Low Shelf"), (1, "PK", "Peak"), (2, "HS", "High Shelf")]
+}
+
+test "every preset has ten bands from low to high, within the limits" {
+    for eq in EQ_PRESETS {
+        let bands = preset_eq_bands(eq)
+        assert bands.len() == EQ_BAND_COUNT
+        for i in 0..bands.len() {
+            assert bands[i] == bands[i].clamped()
+            assert i == 0 || bands[i - 1].hz < bands[i].hz
+        }
+    }
+    assert [b.hz for b in flat_eq_bands()] == [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+    assert flat_eq_bands().all({ b => b.gain == 0 }) && preset_eq_bands(.Custom) == flat_eq_bands()
+}
+
+test "changing a band of a preset copies the preset into the custom one, without a toast" {
+    let s = after_audio(.SetEq(.SonyXM))
+    s.toast = ""
+    s.orders.clear()
+    on(mut s, .SetEqBandGain { band: 6, gain: 20 })
+    let want = preset_eq_bands(.SonyXM)
+    want[6].gain = 20
+    assert s.audio.eq == .Custom && s.audio.custom_eq == want
+    assert s.orders == [Order.SetAudio(s.audio.clone())]
+    on(mut s, .SetEqBandHz { band: 6, hz: 3000 })
+    on(mut s, .SetEqBandQ { band: 6, q: 250 })
+    on(mut s, .CycleEqBandShape(6))
+    assert(s.audio.custom_eq[6] == EqBand { shape: .HighShelf, hz: 3000, gain: 20, q: 250 })
+    assert s.toast.is_empty() && s.orders.len() == 4
+}
+
+test "a preset leaves the custom bands alone, and choosing custom brings them back" {
+    let s = after_audio(.SetEqBandGain { band: 0, gain: 60 })
+    let mine = s.audio.custom_eq.clone()
+    on(mut s, .SetEq(.Warm))
+    assert s.audio.custom_eq == mine && s.audio.active_bands() == preset_eq_bands(.Warm)
+    on(mut s, .SetEq(.Custom))
+    assert s.audio.active_bands() == mine && s.toast == "EQ: Custom"
+    assert after_audio(.SetEq(.Custom)).audio.custom_eq == flat_eq_bands()
+}
+
+test "bands stay within their limits, and a band that is not there changes nothing" {
+    let s = after_audio(.SetEqBandGain { band: 9, gain: 500 })
+    on(mut s, .SetEqBandHz { band: 9, hz: 90_000 })
+    on(mut s, .SetEqBandQ { band: 9, q: 1 })
+    assert(s.audio.custom_eq[9] == EqBand { shape: .HighShelf, hz: 20000, gain: 120, q: 30 })
+    on(mut s, .SetEqBandGain { band: 8, gain: -500 })
+    on(mut s, .SetEqBandHz { band: 8, hz: 0 })
+    on(mut s, .SetEqBandQ { band: 8, q: 5000 })
+    assert(s.audio.custom_eq[8] == EqBand { hz: 20, gain: -120, q: 1000 })
+    for msg in [Msg.SetEqBandGain { band: 10, gain: 5 }, .SetEqBandHz { band: 10, hz: 50 }, .SetEqBandQ { band: 255, q: 50 }, .CycleEqBandShape(10)] {
+        let same = after_audio(msg)
+        assert(same.audio == AudioSettings {} && same.orders.is_empty())
+    }
+}
+
+test "resetting the custom equalizer makes it flat and selects it" {
+    let s = after_audio(.SetEqBandGain { band: 2, gain: 60 })
+    on(mut s, .SetEq(.Warm))
+    on(mut s, .ResetCustomEq)
+    assert s.audio.eq == .Custom && s.audio.custom_eq == flat_eq_bands()
+    assert s.toast == "Custom EQ reset" && s.orders.contains(.SetAudio(s.audio.clone()))
+}
+
+test "the active bands are packed in order, and unusable saved ones are flat or clamped" {
+    let packed = AudioSettings { eq: .HD650 }.packed_eq_bands()
+    assert packed[0..8].to_vec() == [1, 37, 7, 396, 0, 105, 64, 70]
+    assert packed[36..40].to_vec() == [2, 10000, -21, 70]
+    assert AudioSettings { eq: .Custom, custom_eq: [EqBand {}] }.active_bands() == flat_eq_bands()
+    let wild = Vec.filled(10, EqBand { hz: 1, gain: 999, q: 0 })
+    assert(AudioSettings { eq: .Custom, custom_eq: wild }.active_bands()[0] == EqBand { hz: 20, gain: 120, q: 30 })
+}
+
+test "band values read cleanly" {
+    let hz: [u32; 6] = [35, 978, 1000, 2374, 10000, 16000]
+    assert [format_hz_short(h) for h in hz] == ["35", "978", "1k", "2.4k", "10k", "16k"]
+    assert format_hz(105) == "105 Hz" && format_hz(2289) == "2289 Hz"
+    let gains: [i16; 5] = [35, -52, 0, -5, 120]
+    assert [format_db_tenths(g) for g in gains] == ["+3.5", "-5.2", "0.0", "-0.5", "+12.0"]
+    let qs: [u16; 3] = [70, 141, 600]
+    assert [format_q_centi(q) for q in qs] == ["0.70", "1.41", "6.00"]
+}
+
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() < 0.05 }
+
+test "the curve is level when flat and reaches the gain of each shape" {
+    assert eq_curve_db(flat_eq_bands(), 64).all({ db => near(db, 0.0) })
+    assert eq_curve_db(flat_eq_bands(), 0).is_empty() && eq_curve_db(flat_eq_bands(), 1).len() == 1
+    let peak = eq_curve_db([EqBand { hz: 200, gain: 60, q: 141 }], 4)
+    assert near(peak[1], 6.0) && near(peak[0], 0.0) && near(peak[3], 0.0)
+    let low = eq_curve_db([EqBand { shape: .LowShelf, hz: 1000, gain: -60, q: 70 }], 4)
+    assert near(low[0], -6.0) && near(low[3], 0.0)
+    let high = eq_curve_db([EqBand { shape: .HighShelf, hz: 1000, gain: 60, q: 70 }], 4)
+    assert near(high[0], 0.0) && near(high[3], 6.0)
+    let sharp = eq_response_at([EqBand { hz: 5144, gain: 120, q: 600 }], [5144.0, 200.0])
+    assert near(sharp[0], 12.0) && near(sharp[1], 0.0)
+}
+
+test "the preamp makes room for a boost only" {
+    assert eq_preamp_tenths(flat_eq_bands()) == 0
+    assert eq_preamp_tenths([EqBand { gain: -60 }]) == 0
+    assert eq_preamp_tenths([EqBand { gain: 61 }]) == -61
+    assert eq_preamp_tenths([EqBand { gain: 60 }, EqBand { gain: 60 }]) == -120
+}
+
+test "an AutoEQ profile is read from lines or from one line" {
+    let profile = """
+        Preamp: -6.4 dB
+        Filter 1: ON LSC Fc 105 Hz Gain 6.4 dB Q 0.70
+        Filter 2: ON PK Fc 8800 Hz Gain +5.1 dB Q 1.42
+        Filter 3: OFF PK Fc 500 Hz Gain 9.0 dB Q 1.00
+        Filter 4: ON HIGH_SHELF Fc 10000 Hz Gain -2.1 dB
+        filter: on peak fc 118.4 hz gain -31 db q 50
+        """
+    let .Some(bands) = parse_autoeq(profile) else { assert false; return }
+    assert parse_autoeq(profile.replace("\n", " ")) == .Some(bands.clone())
+    assert bands.len() == EQ_BAND_COUNT
+    for i in 1..bands.len() { assert bands[i - 1].hz <= bands[i].hz }
+    assert bands.filter({ b => b.gain != 0 }) == [
+        EqBand { shape: .LowShelf, hz: 105, gain: 64, q: 70 },
+        EqBand { hz: 118, gain: -120, q: 1000 },
+        EqBand { hz: 8800, gain: 51, q: 142 },
+        EqBand { shape: .HighShelf, hz: 10000, gain: -21, q: 70 },
+    ]
+    let long = std.text.join(["Filter ${i}: ON PK Fc ${i * 100} Hz Gain 1 dB Q 1" for i in 1u32..=12], " ")
+    assert [b.hz for b in parse_autoeq(long) ?? []] == [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000]
+    for bad in ["", "hello", "Preamp: -6 dB", "Filter 1: OFF PK Fc 100 Hz Gain 3 dB Q 1", "Filter 1: ON PK Fc x Hz Gain 3 dB Q 1"] {
+        assert parse_autoeq(bad).is_none()
+    }
+}
+
+test "importing a profile selects it, and an unreadable one changes nothing" {
+    let s = after_audio(.ImportAutoEq("Filter 1: ON PK Fc 1000 Hz Gain -3.5 dB Q 2"))
+    assert s.audio.eq == .Custom && s.toast == "Imported AutoEQ profile"
+    assert s.audio.custom_eq.contains(EqBand { hz: 1000, gain: -35, q: 200 })
+    assert s.orders == [Order.SetAudio(s.audio.clone())]
+    let bad = after_audio(.ImportAutoEq("not a profile"))
+    assert(bad.audio == AudioSettings {} && bad.orders.is_empty())
+    assert bad.toast == "Could not parse AutoEQ filters"
+}

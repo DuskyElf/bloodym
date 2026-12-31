@@ -59,8 +59,33 @@ priv fn base_commands(s: State) -> Vec<Hit> {
     ]
 }
 
+priv fn sound_commands(s: State) -> Vec<Hit> {
+    [
+        Hit { label: "Sound settings", keys: "E", msg: .ToggleDrawer(.Audio) },
+        Hit { label: "Loudness normalization", note: on_or_off(s.audio.normalize), msg: .ToggleNormalize },
+        Hit { label: "Anti-clipping limiter", note: on_or_off(s.audio.limiter), msg: .ToggleLimiter },
+        Hit { label: "Cycle EQ preset", note: s.audio.eq.label(), msg: .CycleEq },
+        Hit { label: "Cycle headphone crossfeed", note: s.audio.crossfeed.label(), msg: .CycleCrossfeed },
+    ]
+}
+
+priv fn preset_commands() -> Vec<Hit> {
+    let hits: Vec<Hit> = []
+    for eq in EQ_PRESETS { hits.push(Hit { label: "EQ: ${eq.label()}", msg: .SetEq(eq) }) }
+    hits.push(Hit { label: "Reset custom EQ", msg: .ResetCustomEq })
+    for feed in CROSSFEEDS { hits.push(Hit { label: "Crossfeed: ${feed.label()}", msg: .SetCrossfeed(feed) }) }
+    hits
+}
+
+priv fn commands(s: State, words: Vec<str>) -> Vec<Hit> {
+    let all = base_commands(s)
+    all.append_move(sound_commands(s))
+    if !words.is_empty() { all.append_move(preset_commands()) }
+    all
+}
+
 priv fn add_command_hits(s: State, words: Vec<str>, mut best: Vec<(u64, Hit)>) {
-    let cmds = base_commands(s)
+    let cmds = commands(s, words)
     for h in move cmds {
         let k = fuzzy_score(h.label, words)
         if k > 0 { best.push((k * 10 + 2, move h)) }

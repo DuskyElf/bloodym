@@ -81,11 +81,16 @@ priv fn Queue.pass_tail(mut q: Queue) {
     q.radio = q.order.len() - radio
 }
 
-priv fn Queue.slip_in(mut q: Queue, id: u32, at: u64, item: u64) {
-    q.pass_tail()
+priv fn Queue.put_item(mut q: Queue, id: u32, item: u64) {
+    if item >= q.items.len() { return q.items.push(id) }
     for i in 0..q.order.len() { if q.order[i] >= item { q.order[i] += 1 } }
     q.items.insert(item, id) ?? {}
-    q.order.insert(at, item) ?? {}
+}
+
+priv fn Queue.slip_in(mut q: Queue, id: u32, at: u64, item: u64) {
+    q.pass_tail()
+    q.put_item(id, item)
+    if at < q.order.len() { q.order.insert(at, item) ?? {} } else { q.order.push(item) }
 }
 
 priv fn Queue.behind(q: Queue, at: u64, tail: u64) -> u64 {
@@ -260,31 +265,47 @@ pub fn Queue.upcoming(q: Queue, limit: u64) -> Vec<u32> {
     [q.items[q.order[i]] for i in first..end]
 }
 
+priv fn item_seen(items: Vec<u32>) -> Map<u32, bool> {
+    let seen: Map<u32, bool> = Map.new()
+    for id in items { seen.insert(id, true) }
+    seen
+}
+
 pub fn Queue.append_radio(mut q: Queue, ids: Vec<u32>) {
+    let seen = item_seen(q.items)
     for id in ids {
-        if !q.items.contains(id) {
-            let pos = q.items.len()
-            q.items.push(id)
-            q.order.push(pos)
-            q.radio += 1
-        }
+        if seen.contains(id) { continue }
+        seen.insert(id, true)
+        let pos = q.items.len()
+        q.items.push(id)
+        q.order.push(pos)
+        q.radio += 1
     }
 }
 
-priv fn Queue.claims(mut q: Queue, id: u32) -> bool {
+priv fn Queue.drop_from_radio(mut q: Queue, id: u32) -> bool {
     let first = q.radio_start()
     for at in first..q.order.len() {
         if q.items[q.order[at]] != id { continue }
         q.drop_line(at - q.first_line())
         return true
     }
-    !q.items.contains(id)
+    false
+}
+
+priv fn Queue.claims(mut q: Queue, id: u32, mut seen: Map<u32, bool>) -> bool {
+    if !seen.contains(id) {
+        seen.insert(id, true)
+        return true
+    }
+    q.radio > 0 && q.drop_from_radio(id)
 }
 
 pub fn Queue.extend(mut q: Queue, ids: Vec<u32>) {
-    if !q.active { return }
+    if !q.active || ids.is_empty() { return }
+    let seen = item_seen(q.items)
     for id in ids {
-        if !q.claims(id) { continue }
+        if !q.claims(id, mut seen) { continue }
         q.pass_tail()
         let end = q.list_end()
         let item = q.behind(end, q.radio + q.added)

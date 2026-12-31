@@ -8,6 +8,8 @@ static struct {
     size_t room;
     size_t written;
     int corked, ticks, stream_dead, server_silent, stopping;
+    uint32_t rate;
+    pa_stream_flags_t flags;
 } fake;
 
 static int token;
@@ -60,8 +62,8 @@ void pa_context_rttime_restart(const pa_context *c, pa_time_event *e, pa_usec_t 
 pa_stream *pa_stream_new(pa_context *c, const char *n, const pa_sample_spec *s, const pa_channel_map *m) {
     (void)c;
     (void)n;
-    (void)s;
     (void)m;
+    fake.rate = s->rate;
     return TOKEN(pa_stream);
 }
 
@@ -72,9 +74,9 @@ int pa_stream_connect_playback(pa_stream *s, const char *d, const pa_buffer_attr
     (void)s;
     (void)d;
     (void)a;
-    (void)f;
     (void)v;
     (void)o;
+    fake.flags = f;
     return 0;
 }
 
@@ -153,10 +155,23 @@ static void an_unanswered_connection_gives_up(void) {
     assert(!bym_sink_open(48000, (BymStop){ stop_now, NULL }, NULL, 0));
 }
 
+static void streams_keep_their_native_rate(void) {
+    memset(&fake, 0, sizeof(fake));
+    assert(bym_sink_device_rate() == 0 && bym_sink_rate(NULL) == 0);
+    int32_t rates[] = { 44100, 48000, 96000 };
+    for (int i = 0; i < 3; i++) {
+        BymSink *s = bym_sink_open(rates[i], (BymStop){ stop_now, NULL }, NULL, 0);
+        assert(s && bym_sink_rate(s) == rates[i] && fake.rate == (uint32_t)rates[i]);
+        assert(fake.flags & PA_STREAM_ADJUST_LATENCY);
+        bym_sink_close(s);
+    }
+}
+
 int main(void) {
     pause_corks_and_flush_releases();
     a_silent_server_ends_write_and_drain();
     stop_and_dead_streams_do_not_wait();
     an_unanswered_connection_gives_up();
+    streams_keep_their_native_rate();
     return 0;
 }

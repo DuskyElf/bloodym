@@ -8,8 +8,10 @@ priv fn cipher_of(signature: str) -> str {
     "s=$signature&sp=sig&url=$url"
 }
 
-priv fn format_of(itag: u64, sort: str, bitrate: u64, signature: str) -> str {
-    "{\"itag\":$itag,\"signatureCipher\":\"${cipher_of(signature)}\",\"mimeType\":\"audio/$sort\",\"bitrate\":$bitrate,\"approxDurationMs\":\"9000\"}"
+priv fn format_of(itag: u64, sort: str, bitrate: u64, signature: str) -> str { format_with(itag, sort, bitrate, signature, "") }
+
+priv fn format_with(itag: u64, sort: str, bitrate: u64, signature: str, extra: str) -> str {
+    "{\"itag\":$itag,\"signatureCipher\":\"${cipher_of(signature)}\",\"mimeType\":\"audio/$sort\",\"bitrate\":$bitrate,\"approxDurationMs\":\"9000\"$extra}"
 }
 
 priv fn answer_of(logged_in: u64, formats: str) -> str {
@@ -125,4 +127,31 @@ test "a stream that will not open falls back to the guest one" {
         }
         std.sys.Fs.remove_tree(dir)?
     }
+}
+
+priv fn best_of(formats: str) -> Sealed { offer_in(answer_of(1, formats)).best ?? Sealed {} }
+
+priv fn premium_opus(bitrate: u64, extra: str) -> str {
+    format_with(774, "webm; codecs=opus", bitrate, "locked", extra)
+}
+
+test "a premium stream is the plain original one, with its rate and loudness" {
+    let plain = premium_opus(268_000, ",\"audioSampleRate\":\"48000\",\"loudnessDb\":-4.5")
+    for extra in [",\"isDrc\":true", ",\"xtags\":\"drc=1\"", ",\"audioTrack\":{\"audioIsDefault\":false}", ",\"audioTrack\":{\"isAutoDubbed\":true}"] {
+        let other = premium_opus(290_000, extra)
+        for both in ["$other,$plain", "$plain,$other"] {
+            let info = best_of(both).info
+            assert info.bitrate == 268_000 && info.sample_rate == 48_000
+            assert info.has_loudness && info.loudness_mdb == -4500
+        }
+        let alone = best_of(other).info
+        assert alone.bitrate == 290_000 && !alone.has_loudness
+    }
+}
+
+test "a premium stream is known as squeezed by its sealed address" {
+    let query = "https%3A%2F%2Fmedia.example.invalid%2Fplay%3Fxtags%3Ddrc%253D1%26n%3Dslow"
+    let squeezed = "{\"itag\":774,\"signatureCipher\":\"s=locked&sp=sig&url=$query\",\"mimeType\":\"audio/webm; codecs=opus\",\"bitrate\":290000}"
+    assert best_of(squeezed).info.bitrate == 290_000
+    assert best_of("$squeezed,${premium_opus(268_000, "")}").info.bitrate == 268_000
 }

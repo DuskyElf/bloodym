@@ -53,6 +53,12 @@ pub enum Msg {
     Reload,
     Turn { key: str, to: f32 },
     Slip { key: str, by: f32, most: f32 },
+    SelectEqBand(u8),
+    DragEqBand { band: u8, gain: i16 },
+    NudgeEqBand { band: u8, delta: i16 },
+    ToggleEqImport,
+    EqImportField(ui.FieldChange),
+    ApplyEqImport,
 }
 
 @derive(Copy, Eq)
@@ -61,6 +67,11 @@ pub enum Door { Idle, Restoring, Entering, Leaving }
 pub enum Visit {
     Page(core.Page),
     Card(core.Card),
+}
+
+pub struct EqCache {
+    pub bands: Vec<core.EqBand> = []
+    pub plot: core.EqPlot = core.EqPlot {}
 }
 
 pub struct State {
@@ -100,6 +111,10 @@ pub struct State {
     pub menu_at: Option<(f32, f32)> = .None
     pub menu_from: Option<ui.Id> = .None
     pub carry: Option<Carry> = .None
+    pub eq_band: u8 = 0
+    pub eq_import_open: bool = false
+    pub eq_import: ui.TextField = ui.TextField {}
+    pub eq_cache: EqCache = EqCache {}
 }
 
 pub struct Thing {
@@ -265,11 +280,27 @@ pub fn State.hero(s: State, tracks: Vec<u32>) -> Hero {
     }
 }
 
-pub fn State.badge(s: State) -> str {
-    let .Some(t) = s.core.current_track() else { return "" }
-    let .Some(entry) = s.core.stream_cache.get_view(t.id) else { return "YouTube Music" }
-    let info = entry.info
+priv fn stream_line(info: core.StreamInfo, hz: u32) -> str {
     let sort = if info.mime.contains("opus") { "Opus" } else if info.mime.contains("mp4a") { "AAC" } else { "Audio" }
-    let rate = if info.bitrate > 0 { " ${info.bitrate / 1000} kbps" } else { "" }
-    "$sort$rate${if info.from_fallback { " via yt-dlp" } else { "" }}"
+    let speed = if info.bitrate > 0 { " ${info.bitrate / 1000} kbps" } else { "" }
+    let rate = if hz > 0 { " · ${core.rate_text(hz)}" } else { "" }
+    "$sort$speed$rate${if info.from_fallback { " via yt-dlp" } else { "" }}"
+}
+
+priv fn State.stream_info(s: State) -> Option<core.StreamInfo> {
+    let .Some(entry) = s.core.stream_cache.get_view(s.core.now_id()) else { return .None }
+    .Some(entry.info.clone())
+}
+
+pub fn State.stream_text(s: State) -> str {
+    if s.core.current_track() is .None { return "" }
+    let .Some(info) = s.stream_info() else { return "YouTube Music" }
+    stream_line(info, info.sample_rate)
+}
+
+pub fn State.badge(s: State) -> str {
+    let .Some(info) = s.stream_info() else { return s.stream_text() }
+    let out = s.core.play.output_rate
+    let eq = if s.core.audio.eq != .Flat { " · ${s.core.audio.eq.label()}" } else { "" }
+    "${stream_line(info, if out > 0 { out } else { info.sample_rate })}$eq"
 }

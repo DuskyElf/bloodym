@@ -18,13 +18,14 @@ pub enum Ask {
 
 @derive(Eq)
 pub enum Order {
-    PlayUrl { take: u64, url: str, user_agent: str },
-    Prepare { take: u64, url: str, user_agent: str },
+    PlayUrl { take: u64, url: str, user_agent: str, loudness_mdb: i32 = 0, has_loudness: bool = false },
+    Prepare { take: u64, url: str, user_agent: str, loudness_mdb: i32 = 0, has_loudness: bool = false },
     Unprepare,
     SetPaused(bool),
     Stop,
     SeekMs(u64),
     SetVolume { volume: u8, muted: bool },
+    SetAudio(AudioSettings),
 }
 
 @derive(Eq)
@@ -68,6 +69,7 @@ pub struct PlayState {
     pub skipped: u64 = 0
     pub retried: bool = false
     pub using_fallback: bool = false
+    pub output_rate: u32 = 0
 }
 
 @derive(Eq)
@@ -77,6 +79,7 @@ pub struct State {
     pub queue_from: str = ""
     pub station: Station = Station {}
     pub play: PlayState = PlayState {}
+    pub audio: AudioSettings = AudioSettings {}
     pub page: Page = .Home
     pub drawer: Drawer = .Queue
     pub side_compact: bool = false

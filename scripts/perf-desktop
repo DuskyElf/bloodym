@@ -78,6 +78,7 @@ struct BymSink {
     pthread_mutex_t mu;
     pthread_cond_t cv;
     BymStop stop;
+    int32_t rate;
     int32_t held;
     int32_t flushed;
 };
@@ -95,13 +96,16 @@ static struct {
 } g;
 
 void bym_sink_warm(void) {}
+int32_t bym_sink_device_rate(void) { return 48000; }
+int32_t bym_sink_rate(BymSink *s) { return s ? s->rate : 0; }
 
 BymSink *bym_sink_open(int32_t rate, BymStop stop, char *err, int32_t cap) {
-    (void)rate; (void)err; (void)cap;
+    (void)err; (void)cap;
     BymSink *s = calloc(1, sizeof(*s));
     pthread_mutex_init(&s->mu, NULL);
     pthread_cond_init(&s->cv, NULL);
     s->stop = stop;
+    s->rate = rate;
     return s;
 }
 
@@ -436,7 +440,7 @@ def build_engine_bench(tmp):
     subprocess.run(
         [
             "clang", "-std=c17", "-O2", "-pthread", "-Ipackages/audio/c",
-            "packages/audio/c/engine.c", "packages/audio/c/chunk_io.c", str(src),
+            "packages/audio/c/engine.c", "packages/audio/c/chunk_io.c", "packages/audio/c/dsp.c", str(src),
             *pkg, "-lm", "-o", str(exe),
         ],
         check=True,

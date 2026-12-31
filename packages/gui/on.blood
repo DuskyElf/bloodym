@@ -8,6 +8,10 @@ fn palette_field() -> ui.Id {
     ui.key("window").child("palette").child("panel").child("in").child("ask").child("q")
 }
 
+fn import_field() -> ui.Id {
+    ui.key("window").child("all").child("up").child("right").child("sound").child("peq").child("import").child("q")
+}
+
 priv fn is_quiet_tick(s: core.State, msg: core.Msg) -> bool {
     if msg is .AudioTick { take, status, .. } { take == s.play.take && status == s.play.status && status != .Ended } else { false }
 }
@@ -302,7 +306,62 @@ priv fn on_vein(mut s: State, move msg: Msg) {
 priv fn escape(mut s: State, mut cmds: ui.Cmds<Msg>) {
     cmds.focus(leave_menu(mut s))
     if s.core.palette is .Some(_) { return tell_core(mut s, .CloseOverlay) }
+    if s.importing() { return close_import(mut s) }
     if s.staged() { set_stage(mut s) }
+}
+
+pub fn State.importing(s: State) -> bool { s.eq_import_open && !s.staged() && s.panel() == .Audio }
+
+priv fn close_import(mut s: State) {
+    s.eq_import_open = false
+    s.eq_import.set("")
+}
+
+priv fn toggle_import(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.eq_import_open {
+        close_import(mut s)
+        return cmds.focus(ui.Id.none())
+    }
+    s.eq_import_open = true
+    cmds.focus(import_field())
+}
+
+priv fn apply_import(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let text = s.eq_import.value.clone()
+    let good = core.parse_autoeq(text) is .Some(_)
+    tell_core(mut s, .ImportAutoEq(text))
+    if !good { return cmds.focus(import_field()) }
+    close_import(mut s)
+    cmds.focus(ui.Id.none())
+}
+
+priv fn set_gain(mut s: State, band: u8, gain: i16) {
+    s.eq_band = std.num.min(band, 9)
+    tell_core(mut s, .SetEqBandGain { band: s.eq_band, gain })
+}
+
+priv fn nudge_gain(mut s: State, band: u8, delta: i16) {
+    let at = std.num.min(band, 9)
+    let now = s.core.audio.active_bands()[at.to_u64()].gain
+    set_gain(mut s, at, std.num.clamp(now.to_i32() + delta.to_i32(), -120, 120).to_i16())
+}
+
+priv fn on_sound(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .ToggleEqImport => toggle_import(mut s, mut cmds)
+        .EqImportField(change) => { let _ = s.eq_import.apply_change(change) }
+        .ApplyEqImport => apply_import(mut s, mut cmds)
+        other => on_eq_band(mut s, move other)
+    }
+}
+
+priv fn on_eq_band(mut s: State, move msg: Msg) {
+    match move msg {
+        .SelectEqBand(band) => s.eq_band = std.num.min(band, 9)
+        .DragEqBand { band, gain } => set_gain(mut s, band, gain)
+        .NudgeEqBand { band, delta } => nudge_gain(mut s, band, delta)
+        other => on_place(mut s, move other)
+    }
 }
 
 priv fn pick(mut s: State, at: u64) {
@@ -425,7 +484,7 @@ priv fn on_account(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .AccountKept => s.leaving = false
         .Update => press_update(mut s, mut cmds)
         .UpdateKept => s.restarting = false
-        other => on_place(mut s, move other)
+        other => on_sound(mut s, move other, mut cmds)
     }
 }
 
@@ -468,9 +527,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     s.carry_on(mut cmds)
 }
 
+pub fn State.sync_eq_plot(mut s: State) {
+    if s.panel() != .Audio { return }
+    let bands = s.core.audio.active_bands()
+    if s.eq_cache.bands == bands && !s.eq_cache.plot.curve.is_empty() { return }
+    let plot = core.build_eq_plot(bands, curve_freqs(bands))
+    s.eq_cache = EqCache { bands, plot }
+}
+
 pub fn State.carry_on(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.follow_song(mut cmds)
     s.keep_flowing(mut cmds)
+    s.sync_eq_plot()
     s.note_place()
 }
 

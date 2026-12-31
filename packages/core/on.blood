@@ -78,6 +78,19 @@ pub enum Msg {
     PrefetchFailed(str),
     AudioError { take: u64, pos_ms: u64, detail: str },
     AudioTick { take: u64, status: PlayStatus, pos_ms: u64, dur_ms: u64 },
+    AudioOutput { output_rate: u32 },
+    ToggleNormalize,
+    ToggleLimiter,
+    SetEq(EqPreset),
+    CycleEq,
+    SetEqBandGain { band: u8, gain: i16 },
+    SetEqBandHz { band: u8, hz: u32 },
+    SetEqBandQ { band: u8, q: u16 },
+    CycleEqBandShape(u8),
+    ResetCustomEq,
+    ImportAutoEq(str),
+    SetCrossfeed(Crossfeed),
+    CycleCrossfeed,
     NetworkError { detail: str },
     Quit,
 }
@@ -109,12 +122,18 @@ priv fn ask_about(mut s: State, vid: str) {
     request_lyrics(mut s, vid)
 }
 
-priv fn play_url(mut s: State, url: str, user_agent: str) {
+priv fn play_url(mut s: State, info: StreamInfo) {
     begin_take(mut s)
     s.play.status = .Loading
     s.play.asked = false
     s.play.skipped = 0
-    s.orders.push(.PlayUrl { take: s.play.take, url: url.clone(), user_agent: user_agent.clone() })
+    s.orders.push(.PlayUrl {
+        take: s.play.take
+        url: info.url.clone()
+        user_agent: info.user_agent.clone()
+        loudness_mdb: info.loudness_mdb
+        has_loudness: info.has_loudness
+    })
     if s.play.pos_ms > 0 { s.orders.push(.SeekMs(s.play.pos_ms)) }
 }
 
@@ -123,7 +142,7 @@ priv fn find_sound(mut s: State, idx: u32, vid: str) {
         if s.play.asked { drop_stream(mut s) }
         if info.duration_ms > 0 { s.play.dur_ms = info.duration_ms }
         s.play.using_fallback = info.from_fallback
-        play_url(mut s, info.url, info.user_agent)
+        play_url(mut s, info)
     } else {
         ask_for_sound(mut s, idx, vid)
     }
@@ -469,15 +488,12 @@ fn State.runs_out(s: State) -> bool { s.queue.repeat == .Off && s.queue.lines() 
 priv fn on_stream_resolved(mut s: State, video_id: str, move info: StreamInfo) {
     let ahead = video_id == s.prefetch_id
     if ahead { s.prefetch_id = "" }
-    let url = info.url.clone()
-    let ua = info.user_agent.clone()
-    let fb = info.from_fallback
-    let dur = info.duration_ms
+    let chosen = info.clone()
     s.cache_stream(video_id, move info)
     if s.play.asked && video_id == s.now_id() {
-        if dur > 0 { s.play.dur_ms = dur }
-        s.play.using_fallback = fb
-        play_url(mut s, url, ua)
+        if chosen.duration_ms > 0 { s.play.dur_ms = chosen.duration_ms }
+        s.play.using_fallback = chosen.from_fallback
+        play_url(mut s, chosen)
     }
     if ahead { prefetch_upcoming(mut s) }
 }
@@ -672,6 +688,7 @@ priv fn route(mut s: State, move msg: Msg) {
     if is_channel_msg(msg) { return on_channel(mut s, move msg) }
     if is_line_msg(msg) { return on_line(mut s, move msg) }
     if is_station_msg(msg) { return on_station(mut s, move msg) }
+    if is_audio_msg(msg) { return on_audio(mut s, move msg) }
     on_worker_or_user(mut s, move msg)
 }
 

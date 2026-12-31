@@ -53,14 +53,19 @@ priv fn draw_transport(mut v: tui.View<core.Msg>, s: core.State) {
     }
 }
 
+priv fn draw_drawer_tag(mut v: tui.View<core.Msg>, label: str, on: bool) {
+    v.text(label, tui.TextOptions { foreground: if on { c_blood() } else { c_faint() }, bold: on })
+}
+
 priv fn draw_bar_right(mut v: tui.View<core.Msg>, s: core.State) {
     let clock = "${core.format_clock(s.play.pos_ms)} / ${core.format_clock(s.play.dur_ms)}"
     let vol = if s.play.muted { "MUTE" } else { "VOL ${s.play.volume}%" }
     v.row(tui.Box { width: .FillWeight { weight: 3 }, gap: 2, align: .Center, justify: .End, padding: tui.Insets { right: 2 } }) { mut v =>
         v.text(clock, tui.TextOptions { foreground: c_faint() })
-        v.text("P", tui.TextOptions { foreground: if s.drawer == .Now { c_blood() } else { c_faint() }, bold: s.drawer == .Now })
-        v.text("Q", tui.TextOptions { foreground: if s.drawer == .Queue { c_blood() } else { c_faint() }, bold: s.drawer == .Queue })
-        v.text("L", tui.TextOptions { foreground: if s.drawer == .Lyrics { c_blood() } else { c_faint() }, bold: s.drawer == .Lyrics })
+        draw_drawer_tag(mut v, "P", s.drawer == .Now)
+        draw_drawer_tag(mut v, "Q", s.drawer == .Queue)
+        draw_drawer_tag(mut v, "L", s.drawer == .Lyrics)
+        draw_drawer_tag(mut v, "E", s.drawer == .Audio)
         v.text(vol, tui.TextOptions { foreground: if s.play.muted { c_bright() } else { c_dim() } })
     }
 }

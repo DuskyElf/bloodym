@@ -200,7 +200,7 @@ priv fn State.place_now(s: State) -> u64 {
     drawn.push(s.core.lib.found.len() * 2 + flag(s.core.finding))
     drawn.push(s.slips)
     drawn.push(bits(s.flow.gap))
-    drawn.push(flag(s.staged()) + flag(s.stage_list) * 2 + flag(s.panel() == .Hidden) * 4 + flag(s.core.palette is .None) * 8)
+    drawn.push(flag(s.staged()) + flag(s.stage_list) * 2 + flag(s.panel() == .Hidden) * 4 + flag(s.core.palette is .None) * 8 + flag(s.panel() == .Audio) * 16)
     stamp(drawn)
 }
 

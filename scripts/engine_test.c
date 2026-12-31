@@ -45,28 +45,41 @@ static int fake_timedwait(pthread_cond_t *cv, pthread_mutex_t *mu, const struct 
 #undef NDEBUG
 #include <assert.h>
 #include <libavutil/time.h>
+#include <math.h>
 
 #define RUNS 21
 #define TONE_MS 1000
 #define TONE_FRAMES (BYM_RATE * TONE_MS / 1000)
+#define CD_RATE 44100
+#define TOP_RATE 384000
+#define SIX_DB_DOWN 0.501187f
 
 static char tone[256];
 static char resampled_tone[256];
 static char first_half[256];
 static char second_half[256];
-static float heard_pcm[TONE_FRAMES * 4 * 2];
+static float heard_pcm[TOP_RATE * 2];
 
 struct BymSink {
     BymStop stop;
+    int32_t rate;
 };
 
 static struct {
-    int opens, writes, fail_at, fail_from, refuse_open, block_at, gate_at, held, flushes, drains;
+    int opens, writes, fail_at, fail_from, refuse_open, block_at, gate_at, held, flushes, drains, closes;
+    int32_t device_rate, only_rate;
     int64_t latency, frames, kept, first_pcm_us, lost_us, back_us;
 } fake;
 
+int32_t bym_sink_device_rate(void) { return fake.device_rate; }
+int32_t bym_sink_rate(BymSink *s) { return s ? s->rate : 0; }
+
+static void reset_fake(void) {
+    memset(&fake, 0, sizeof(fake));
+    fake.device_rate = BYM_RATE;
+}
+
 BymSink *bym_sink_open(int32_t rate, BymStop stop, char *err, int32_t cap) {
-    (void)rate;
     fake.opens++;
     if (fake.refuse_open) {
         snprintf(err, (size_t)cap, "no device");
@@ -74,6 +87,7 @@ BymSink *bym_sink_open(int32_t rate, BymStop stop, char *err, int32_t cap) {
     }
     BymSink *s = calloc(1, sizeof(*s));
     s->stop = stop;
+    s->rate = fake.only_rate ? fake.only_rate : rate;
     return s;
 }
 
@@ -95,7 +109,7 @@ static void stamp_pcm(void) {
 }
 
 static void keep_pcm(const float *pcm, int32_t frames) {
-    assert(fake.kept + frames <= TONE_FRAMES * 4);
+    assert(fake.kept + frames <= TOP_RATE);
     memcpy(heard_pcm + fake.kept * 2, pcm, (size_t)frames * 2 * sizeof(float));
     fake.kept += frames;
     fake.frames += frames;
@@ -129,7 +143,10 @@ void bym_sink_flush(BymSink *s) {
     fake.flushes++;
     fake.kept = 0;
 }
-void bym_sink_close(BymSink *s) { free(s); }
+void bym_sink_close(BymSink *s) {
+    fake.closes++;
+    free(s);
+}
 
 static int16_t tone_sample(int32_t frame) { return (int16_t)(frame % 9600 * 3 - 14400); }
 
@@ -154,13 +171,16 @@ static void write_tone(char *path, const char *dir, const char *name, uint32_t r
 }
 
 typedef struct {
-    int64_t state, failure, pos, dur, frames, track;
+    int64_t state, failure, pos, dur, frames, track, rate;
 } Seen;
 
 static Seen look(BymEngine *e) {
     int64_t out[BYM_SNAP_LEN];
     bym_snapshot(e, out);
-    return (Seen){ out[BYM_SNAP_STATE], out[BYM_SNAP_FAILURE], out[BYM_SNAP_POS], out[BYM_SNAP_DUR], out[BYM_SNAP_FRAMES], out[BYM_SNAP_TRACK] };
+    return (Seen){
+        out[BYM_SNAP_STATE], out[BYM_SNAP_FAILURE], out[BYM_SNAP_POS], out[BYM_SNAP_DUR],
+        out[BYM_SNAP_FRAMES], out[BYM_SNAP_TRACK], out[BYM_SNAP_RATE],
+    };
 }
 
 static BymEngine *load(const char *path) {
@@ -177,14 +197,14 @@ static void expect_end(BymEngine *e, int state, int failure, int64_t pos) {
 }
 
 static void a_resampled_song_plays_to_its_last_frame(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     expect_end(load(resampled_tone), BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
     printf("44.1 kHz second: %lld of %d frames\n", (long long)fake.frames, TONE_FRAMES);
     assert(fake.frames == TONE_FRAMES);
 }
 
 static BymEngine *load_gated(const char *path, int gate_at, int64_t latency) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.gate_at = gate_at;
     fake.latency = latency;
     BymEngine *e = bym_create(0);
@@ -234,7 +254,7 @@ static void expect_whole_tone(void) {
 }
 
 static int writes_of_first_half(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     expect_end(load(first_half), BYM_ENDED, BYM_FAILURE_NONE, TONE_MS / 2);
     return fake.writes;
 }
@@ -354,15 +374,213 @@ static void check_boundary(void) {
     the_last_song_prepared_is_the_one_that_follows();
 }
 
+static BymEngine *engine_at_full_volume(void) {
+    BymEngine *e = bym_create(0);
+    assert(e);
+    bym_set_volume(e, 100, 0);
+    bym_set_audio(e, 1, 1, BYM_EQ_FLAT, BYM_XFEED_OFF);
+    return e;
+}
+
+static void expect_samples(int64_t at, int32_t from, int32_t count, float gain) {
+    assert(at >= 0 && at + count <= fake.kept);
+    for (int32_t i = 0; i < count * 2; i++) {
+        float want = (float)tone_sample(from + i / 2) / 32768.0f * gain;
+        assert(gain == 1.0f ? heard_pcm[at * 2 + i] == want : fabsf(heard_pcm[at * 2 + i] - want) < 1e-6f);
+    }
+}
+
+static void expect_output(BymEngine *e, int64_t rate) {
+    assert(look(e).rate == rate);
+}
+
+static void expect_untouched_cd(BymEngine *e) {
+    assert(bym_load(e, resampled_tone, "") == 0);
+    assert(bym_wait_done(e) == BYM_ENDED);
+    expect_output(e, CD_RATE);
+    bym_destroy(e);
+    assert(fake.frames == CD_RATE && fake.opens == 1);
+    expect_samples(0, 0, CD_RATE, 1.0f);
+}
+
+static void a_matching_output_rate_never_resamples(void) {
+    int32_t device_rates[] = { 0, CD_RATE };
+    for (int i = 0; i < 2; i++) {
+        reset_fake();
+        fake.device_rate = device_rates[i];
+        expect_untouched_cd(engine_at_full_volume());
+    }
+}
+
+static void a_sink_at_another_rate_is_followed(void) {
+    reset_fake();
+    fake.device_rate = CD_RATE;
+    fake.only_rate = BYM_RATE;
+    BymEngine *e = engine_at_full_volume();
+    assert(bym_load(e, resampled_tone, "") == 0);
+    assert(bym_wait_done(e) == BYM_ENDED);
+    expect_output(e, BYM_RATE);
+    bym_destroy(e);
+    assert(fake.frames == TONE_FRAMES && fake.opens == 1);
+}
+
+static int32_t is_near_wrap(double at) {
+    double in_ramp = fmod(at, 9600);
+    return in_ramp < 64 || in_ramp > 9600 - 64 || at > CD_RATE - 64;
+}
+
+static void a_large_upsample_loses_nothing(void) {
+    reset_fake();
+    fake.device_rate = TOP_RATE;
+    BymEngine *e = engine_at_full_volume();
+    assert(bym_load(e, resampled_tone, "") == 0);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    printf("44.1 kHz second at 384 kHz: %lld of %d frames in %d writes\n", (long long)fake.kept, TOP_RATE, fake.writes);
+    assert(fake.kept == TOP_RATE);
+    for (int32_t i = 0; i < TOP_RATE; i++) {
+        double at = (double)i * CD_RATE / TOP_RATE;
+        double want = (fmod(at, 9600) * 3 - 14400) / 32768;
+        assert(is_near_wrap(at) || fabs(heard_pcm[i * 2] - want) < 1e-3);
+    }
+}
+
+static void play_loud(int32_t normalize, float gain) {
+    reset_fake();
+    BymEngine *e = engine_at_full_volume();
+    bym_set_audio(e, normalize, 1, BYM_EQ_FLAT, BYM_XFEED_OFF);
+    assert(bym_load_track(e, tone, "", 6000, 1) == 0);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    assert(fake.kept == TONE_FRAMES);
+    expect_samples(0, 0, TONE_FRAMES, gain);
+}
+
+static void a_loud_song_is_turned_down_only_when_normalizing(void) {
+    play_loud(1, SIX_DB_DOWN);
+    play_loud(0, 1.0f);
+}
+
+static void a_loud_next_song_is_turned_down_without_a_gap(void) {
+    BymEngine *e = load_gated(first_half, 1, 0);
+    bym_prepare_track(e, 7, second_half, "", 6000, 1);
+    await_ready(e);
+    raise_signal(&released);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS / 2);
+    assert(fake.kept == TONE_FRAMES && fake.opens == 1 && fake.drains == 1);
+    expect_samples(0, 0, TONE_FRAMES / 2, 1.0f);
+    int32_t settled = TONE_FRAMES / 2 + BYM_RATE / 10;
+    expect_samples(settled, settled, TONE_FRAMES - settled, SIX_DB_DOWN);
+}
+
+static int32_t differs_after(int64_t from) {
+    int32_t changed = 0;
+    for (int64_t i = from; i < fake.kept; i++) changed += heard_pcm[i * 2] != (float)tone_sample((int32_t)i) / 32768.0f;
+    return changed;
+}
+
+static void hear_change(int32_t eq_preset, int32_t crossfeed) {
+    BymEngine *e = load_gated(tone, 3, 0);
+    int32_t before = (int32_t)fake.kept;
+    bym_set_audio(e, 1, 1, eq_preset, crossfeed);
+    raise_signal(&released);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    assert(fake.kept == TONE_FRAMES && fake.opens == 1 && fake.flushes == 0);
+    expect_samples(0, 0, before, 1.0f);
+    assert(differs_after(before) > TONE_FRAMES / 2);
+}
+
+static void sound_settings_apply_while_playing(void) {
+    hear_change(BYM_EQ_WARM, BYM_XFEED_OFF);
+    hear_change(BYM_EQ_FLAT, BYM_XFEED_CMOY);
+}
+
+static void set_boost(BymEngine *e, int32_t gain_tenths, int32_t count) {
+    int32_t packed[BYM_EQ_BANDS * 4] = { BYM_BAND_LOW_SHELF, 100, gain_tenths, 70 };
+    bym_set_eq_bands(e, packed, count);
+}
+
+static void custom_bands_apply_while_playing(void) {
+    BymEngine *e = load_gated(tone, 3, 0);
+    int32_t before = (int32_t)fake.kept;
+    set_boost(e, 60, BYM_EQ_BANDS);
+    bym_set_audio(e, 1, 1, BYM_EQ_CUSTOM, BYM_XFEED_OFF);
+    raise_signal(&released);
+    for (int32_t i = 0; i < 200; i++) set_boost(e, 60 + i % 60, BYM_EQ_BANDS);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    assert(fake.kept == TONE_FRAMES && fake.opens == 1 && fake.flushes == 0);
+    expect_samples(0, 0, before, 1.0f);
+    assert(differs_after(before) > TONE_FRAMES / 2);
+}
+
+static void malformed_bands_are_ignored(void) {
+    reset_fake();
+    BymEngine *e = engine_at_full_volume();
+    set_boost(e, 120, BYM_EQ_BANDS - 1);
+    bym_set_eq_bands(e, NULL, BYM_EQ_BANDS);
+    set_boost(NULL, 120, BYM_EQ_BANDS);
+    bym_set_audio(e, 1, 1, BYM_EQ_CUSTOM, BYM_XFEED_OFF);
+    assert(bym_load(e, tone, "") == 0);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    expect_samples(0, 0, TONE_FRAMES, 1.0f);
+}
+
+static void a_next_song_at_another_rate_follows_on_a_new_sink(void) {
+    reset_fake();
+    fake.device_rate = 0;
+    fake.gate_at = 1;
+    BymEngine *e = engine_at_full_volume();
+    assert(bym_load(e, first_half, "") == 0);
+    await_signal(&gated);
+    expect_output(e, BYM_RATE);
+    bym_prepare_track(e, 7, resampled_tone, "", 6000, 1);
+    await_ready(e);
+    raise_signal(&released);
+    assert(bym_wait_done(e) == BYM_ENDED);
+    expect_output(e, CD_RATE);
+    assert(look(e).track == 7 && look(e).dur == TONE_MS);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    assert(fake.opens == 2 && fake.drains == 2 && fake.flushes == 0);
+    assert(fake.kept == TONE_FRAMES / 2 + CD_RATE);
+    expect_samples(0, 0, TONE_FRAMES / 2, 1.0f);
+    expect_samples(TONE_FRAMES / 2, 0, CD_RATE, SIX_DB_DOWN);
+}
+
+static void check_output_rates(void) {
+    a_matching_output_rate_never_resamples();
+    a_sink_at_another_rate_is_followed();
+    a_large_upsample_loses_nothing();
+    a_next_song_at_another_rate_follows_on_a_new_sink();
+}
+
+static void check_sound(void) {
+    a_loud_song_is_turned_down_only_when_normalizing();
+    a_loud_next_song_is_turned_down_without_a_gap();
+    sound_settings_apply_while_playing();
+    custom_bands_apply_while_playing();
+    malformed_bands_are_ignored();
+}
+
 static void a_lost_device_reopens_and_replays(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.fail_at = 3;
     expect_end(load(tone), BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
     assert(fake.opens == 2 && fake.frames > TONE_FRAMES - BYM_RATE / 1000);
 }
 
+static void a_replacement_device_plays_at_its_own_rate(void) {
+    BymEngine *e = load_gated(resampled_tone, 3, 0);
+    expect_output(e, BYM_RATE);
+    fake.device_rate = CD_RATE;
+    fake.fail_at = 3;
+    raise_signal(&released);
+    assert(bym_wait_done(e) == BYM_ENDED);
+    expect_output(e, CD_RATE);
+    expect_end(e, BYM_ENDED, BYM_FAILURE_NONE, TONE_MS);
+    assert(fake.opens == 2 && fake.closes == 2);
+    expect_samples(fake.kept - CD_RATE / 2, CD_RATE / 2, CD_RATE / 2, 1.0f);
+}
+
 static void a_dead_device_gives_up_where_it_was_heard(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.fail_from = 4;
     fake.latency = 20;
     BymEngine *e = load(tone);
@@ -375,7 +593,7 @@ static void a_dead_device_gives_up_where_it_was_heard(void) {
 }
 
 static void a_missing_device_reports_output(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.refuse_open = 1;
     BymEngine *e = load(tone);
     bym_wait_done(e);
@@ -387,7 +605,7 @@ static void a_missing_device_reports_output(void) {
 }
 
 static void stop_interrupts_a_blocked_write(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.block_at = 1;
     BymEngine *e = load(tone);
     await_signal(&blocked);
@@ -397,7 +615,7 @@ static void stop_interrupts_a_blocked_write(void) {
 }
 
 static void pause_holds_sink_immediately_and_wakes_waiter(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.block_at = 2;
     BymEngine *e = load(tone);
     await_signal(&blocked);
@@ -413,7 +631,7 @@ static void pause_holds_sink_immediately_and_wakes_waiter(void) {
 }
 
 static void a_new_song_interrupts_output_retries(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.fail_at = 1;
     hold_retries = 1;
     BymEngine *e = load(tone);
@@ -424,7 +642,7 @@ static void a_new_song_interrupts_output_retries(void) {
 }
 
 static void quit_interrupts_output_retries(void) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.refuse_open = 1;
     hold_retries = 1;
     BymEngine *e = load(tone);
@@ -447,7 +665,7 @@ static void expect_undecodable(const char *dir, const uint8_t *head, size_t head
 }
 
 static void unreadable_audio_reports_decode(const char *dir) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     static const uint8_t adts[7] = { 0xFF, 0xF1, 0x50, 0x80, 0x08, 0x1F, 0xFC };
     expect_undecodable(dir, (const uint8_t *)"plain", 5, 4);
     expect_undecodable(dir, adts, sizeof(adts), 400);
@@ -465,7 +683,7 @@ static void report(const char *name, int64_t *us) {
 }
 
 static int64_t play_fixture(BymEngine *e, int fail_at) {
-    memset(&fake, 0, sizeof(fake));
+    reset_fake();
     fake.fail_at = fail_at;
     int64_t asked_us = av_gettime_relative();
     assert(bym_load(e, tone, "") == 0);
@@ -494,13 +712,16 @@ static void measure_latency(void) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     write_tone(tone, argv[1], "tone", BYM_RATE, 0, TONE_FRAMES);
-    write_tone(resampled_tone, argv[1], "resampled", 44100, 0, 44100);
+    write_tone(resampled_tone, argv[1], "resampled", CD_RATE, 0, CD_RATE);
     write_tone(first_half, argv[1], "first", BYM_RATE, 0, TONE_FRAMES / 2);
     write_tone(second_half, argv[1], "second", BYM_RATE, TONE_FRAMES / 2, TONE_FRAMES / 2);
     a_resampled_song_plays_to_its_last_frame();
     a_seek_leaves_nothing_in_the_resampler();
     check_boundary();
+    check_output_rates();
+    check_sound();
     a_lost_device_reopens_and_replays();
+    a_replacement_device_plays_at_its_own_rate();
     a_dead_device_gives_up_where_it_was_heard();
     a_missing_device_reports_output();
     stop_interrupts_a_blocked_write();

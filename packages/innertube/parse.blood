@@ -428,31 +428,67 @@ pub fn parse_guest(raw: [u8]) -> str {
     read_str(rc, "visitorData")
 }
 
-fn score_format(mime: str, bitrate: u64) -> u64 {
-    if !mime.starts_with("audio/") { return 0 }
-    let bonus: u64 = if mime.contains("opus") { 1_000_000 } else { 0 }
-    bitrate + bonus
+fn read_bool(c: std.json.Cursor, key: str) -> Option<bool> { (try c.opt_bool(key)).ok() ?? .None }
+
+fn read_loudness(c: std.json.Cursor) -> Option<i32> {
+    let .Some(db) = (try c.opt_f64("loudnessDb")).ok() ?? .None else { return .None }
+    .Some(std.f64.round(db * 1000.0).to_i32())
 }
 
-priv fn parse_audio_format(f: std.json.Cursor, ua: str, expires_s: u64) -> Option<(u64, core.StreamInfo)> {
-    let url = read_str(f, "url")
+fn player_loudness(raw: [u8]) -> Option<i32> {
+    let .Some(audio) = reach_in(std.json.Cursor.new(raw), "playerConfig.audioConfig") else { return .None }
+    read_loudness(audio)
+}
+
+priv fn has_any_text(text: str, marks: [str]) -> bool {
+    for mark in marks { if text.contains(mark) { return true } }
+    false
+}
+
+fn is_drc(f: std.json.Cursor, url: str) -> bool {
+    if read_bool(f, "isDrc") == .Some(true) { return true }
+    has_any_text(read_str(f, "xtags"), ["drc=1", "CggKA2RyYxIBMQ"]) || has_any_text(url, ["drc%3D1", "drc=1"])
+}
+
+fn is_dubbed(f: std.json.Cursor) -> bool {
+    let .Some(track) = opt_obj(f, "audioTrack") else { return false }
+    read_bool(track, "isAutoDubbed") == .Some(true) || read_bool(track, "audioIsDefault") == .Some(false)
+}
+
+fn score_format(f: std.json.Cursor, url: str) -> u64 {
     let mime = read_str(f, "mimeType")
-    let bitrate = read_u64(f, "bitrate")
-    if url.is_empty() || !mime.starts_with("audio/") { return .None }
-    let sc = std.num.max(score_format(mime, bitrate), 1)
-    let dur_ms = read_u64(f, "approxDurationMs")
-    .Some((sc, core.StreamInfo { url, user_agent: ua.clone(), mime, bitrate, duration_ms: dur_ms, expires_at_s: expires_s }))
+    if !mime.starts_with("audio/") { return 0 }
+    let score = std.num.clamp(read_u64(f, "bitrate"), 1, 999_999)
+    if mime.contains("opus") { score += 1_000_000 }
+    if !is_dubbed(f) { score += 10_000_000 }
+    if !is_drc(f, url) { score += 100_000_000 }
+    score
 }
 
-priv fn pick_best_audio(af: std.json.Cursor, ua: str, exp: u64) -> Option<core.StreamInfo> {
+fn describe_format(f: std.json.Cursor, ua: str, expires_at_s: u64, shared_loudness: Option<i32>) -> core.StreamInfo {
+    let loudness: Option<i32> = if read_loudness(f) is .Some(own) { .Some(own) } else { shared_loudness }
+    core.StreamInfo {
+        user_agent: ua.clone(),
+        mime: read_str(f, "mimeType"),
+        bitrate: read_u64(f, "bitrate"),
+        duration_ms: read_u64(f, "approxDurationMs"),
+        expires_at_s,
+        sample_rate: read_u64(f, "audioSampleRate").to_u32(),
+        loudness_mdb: loudness ?? 0,
+        has_loudness: loudness is .Some(_),
+    }
+}
+
+priv fn pick_best_audio(af: std.json.Cursor, ua: str, exp: u64, loudness: Option<i32>) -> Option<core.StreamInfo> {
     let best_score: u64 = 0
     let best: Option<core.StreamInfo> = .None
     let cur = af
     while ((try cur.next_elem()).ok() ?? .None) is .Some(f) {
-        if parse_audio_format(f, ua, exp) is .Some((sc, info)) && sc > best_score {
-            best_score = sc
-            best = .Some(move info)
-        }
+        let url = read_str(f, "url")
+        let score = if url.is_empty() { 0 } else { score_format(f, url) }
+        if score <= best_score { continue }
+        best_score = score
+        best = .Some(core.StreamInfo { url, ..describe_format(f, ua, exp, loudness) })
     }
     best
 }
@@ -502,5 +538,5 @@ fn asks_for_human(raw: [u8]) -> bool {
 
 pub fn parse_player(raw: [u8], ua: str) -> Option<core.StreamInfo> {
     let .Some((af, exp)) = player_formats(raw) else { return .None }
-    pick_best_audio(af, ua, exp)
+    pick_best_audio(af, ua, exp, player_loudness(raw))
 }

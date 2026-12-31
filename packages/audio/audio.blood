@@ -10,11 +10,15 @@ pub shareable extern service Native {
     fn create(null_output: i32) -> Option<Handle> = "bym_create"
     fn destroy(h: Handle) = "bym_destroy"
     fn load(h: Handle, url: std.ffi.CStr, ua: std.ffi.CStr) -> i32 = "bym_load"
+    fn load_track(h: Handle, url: std.ffi.CStr, ua: std.ffi.CStr, loudness_mdb: i32, has_loudness: i32) -> i32 = "bym_load_track"
     fn set_paused(h: Handle, paused: i32) = "bym_set_paused"
     fn stop(h: Handle) = "bym_stop"
     fn prepare(h: Handle, track: u64, url: std.ffi.CStr, ua: std.ffi.CStr) = "bym_prepare"
+    fn prepare_track(h: Handle, track: u64, url: std.ffi.CStr, ua: std.ffi.CStr, loudness_mdb: i32, has_loudness: i32) = "bym_prepare_track"
     fn seek_ms(h: Handle, track: u64, target_ms: i64) = "bym_seek_ms"
     fn set_volume(h: Handle, volume_pct: i32, muted: i32) = "bym_set_volume"
+    fn set_audio(h: Handle, normalize: i32, limiter: i32, eq_preset: i32, crossfeed: i32) = "bym_set_audio"
+    fn set_eq_bands(h: Handle, @ptr packed: [i32], count: i32) = "bym_set_eq_bands"
     fn snapshot(h: Handle, @ptr mut out: [i64]) = "bym_snapshot"
     fn state_seq(h: Handle) -> u64 = "bym_state_seq"
     fn wait_change(h: Handle, seen_seq: u64) -> u64 = "bym_wait_change"
@@ -50,6 +54,7 @@ pub struct Snapshot {
     pub dur_ms: u64 = 0
     pub frames_decoded: u64 = 0
     pub track: u64 = 0
+    pub output_rate: u32 = 0
 }
 
 pub linear struct Player {
@@ -83,9 +88,12 @@ pub fn Snapshot.trouble(s: Snapshot) -> Option<str> {
     }
 }
 
+fn flag(on: bool) -> i32 {
+    if on { 1 } else { 0 }
+}
+
 pub fn Player.open(null_output: bool) -> Option<Player> needs { Native } {
-    let flag: i32 = if null_output { 1 } else { 0 }
-    if Native.create(flag) is .Some(handle) {
+    if Native.create(flag(null_output)) is .Some(handle) {
         .Some(Player { handle })
     } else {
         .None
@@ -105,8 +113,16 @@ pub fn Player.load(p: Player, url: str, ua: str) -> bool needs { Native } {
     }
 }
 
+pub fn Player.load_track(p: Player, url: str, ua: str, loudness_mdb: i32, has_loudness: bool) -> bool needs { Native } {
+    provide { std.mem.Arena } {
+        let cu = (try std.ffi.CStr.from_str(url)).ok() ?? return false
+        let ca = (try std.ffi.CStr.from_str(ua)).ok() ?? return false
+        Native.load_track(p.handle, cu, ca, loudness_mdb, flag(has_loudness)) == 0
+    }
+}
+
 pub fn Player.set_paused(p: Player, paused: bool) needs { Native } {
-    Native.set_paused(p.handle, if paused { 1 } else { 0 })
+    Native.set_paused(p.handle, flag(paused))
 }
 
 pub fn Player.stop(p: Player) needs { Native } {
@@ -121,16 +137,32 @@ pub fn Player.prepare(p: Player, track: u64, url: str, ua: str) needs { Native }
     }
 }
 
+pub fn Player.prepare_track(p: Player, track: u64, url: str, ua: str, loudness_mdb: i32, has_loudness: bool) needs { Native } {
+    provide { std.mem.Arena } {
+        let cu = (try std.ffi.CStr.from_str(url)).ok() ?? return
+        let ca = (try std.ffi.CStr.from_str(ua)).ok() ?? return
+        Native.prepare_track(p.handle, track, cu, ca, loudness_mdb, flag(has_loudness))
+    }
+}
+
 pub fn Player.seek_ms(p: Player, track: u64, target_ms: u64) needs { Native } {
     Native.seek_ms(p.handle, track, target_ms.to_i64())
 }
 
 pub fn Player.set_volume(p: Player, volume_pct: u8, muted: bool) needs { Native } {
-    Native.set_volume(p.handle, volume_pct.to_i32(), if muted { 1 } else { 0 })
+    Native.set_volume(p.handle, volume_pct.to_i32(), flag(muted))
+}
+
+pub fn Player.set_audio(p: Player, normalize: bool, limiter: bool, eq_preset: i32, crossfeed: i32) needs { Native } {
+    Native.set_audio(p.handle, flag(normalize), flag(limiter), eq_preset, crossfeed)
+}
+
+pub fn Player.set_eq_bands(p: Player, packed: [i32; 40]) needs { Native } {
+    Native.set_eq_bands(p.handle, packed, 10)
 }
 
 pub fn Player.snapshot(p: Player) -> Snapshot needs { Native } {
-    let out: [i64; 6] = [0; 6]
+    let out: [i64; 7] = [0; 7]
     Native.snapshot(p.handle, mut out)
     let state = state_from_code(out[0].to_i32())
     Snapshot {
@@ -140,6 +172,7 @@ pub fn Player.snapshot(p: Player) -> Snapshot needs { Native } {
         dur_ms: std.num.max(out[3], 0).to_u64()
         frames_decoded: out[4].to_u64()
         track: out[5].to_u64()
+        output_rate: std.num.max(out[6], 0).to_u32()
     }
 }
 

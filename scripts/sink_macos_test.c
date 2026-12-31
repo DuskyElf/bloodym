@@ -26,18 +26,35 @@ struct FakeQueue {
 static struct FakeQueue fake;
 static int stopping;
 
-OSStatus AudioObjectGetPropertyData(AudioObjectID id, const AudioObjectPropertyAddress *at, UInt32 qs, const void *q, UInt32 *size, void *out) {
-    (void)id;
-    (void)qs;
-    (void)q;
-    UInt32 frames = 480;
-    Float64 rate = 48000;
-    memcpy(out, at->mSelector == kAudioDevicePropertyNominalSampleRate ? (void *)&rate : (void *)&frames, *size);
+static struct {
+    Float64 rate, opened_rate;
+    int missing;
+} output;
+
+static OSStatus put(void *out, UInt32 *size, const void *value, UInt32 length) {
+    assert(*size >= length);
+    memcpy(out, value, length);
+    *size = length;
     return noErr;
 }
 
+static OSStatus get_default_device(void *out, UInt32 *size) {
+    AudioObjectID device = 77;
+    return output.missing ? -1 : put(out, size, &device, sizeof(device));
+}
+
+OSStatus AudioObjectGetPropertyData(AudioObjectID id, const AudioObjectPropertyAddress *at, UInt32 qs, const void *q, UInt32 *size, void *out) {
+    (void)qs;
+    (void)q;
+    UInt32 frames = 480;
+    if (at->mSelector == kAudioHardwarePropertyDefaultOutputDevice) return get_default_device(out, size);
+    assert(id == 77);
+    if (at->mSelector == kAudioDevicePropertyNominalSampleRate) return put(out, size, &output.rate, sizeof(output.rate));
+    return put(out, size, &frames, sizeof(frames));
+}
+
 OSStatus AudioQueueNewOutput(const AudioStreamBasicDescription *f, AudioQueueOutputCallback cb, void *u, void *l, void *m, UInt32 fl, AudioQueueRef *out) {
-    (void)f;
+    output.opened_rate = f->mSampleRate;
     (void)cb;
     (void)u;
     (void)l;
@@ -95,14 +112,22 @@ OSStatus AudioQueueGetCurrentTime(AudioQueueRef q, void *line, AudioTimeStamp *o
 
 static int stop_now(void *opaque) { return *(int *)opaque; }
 
-static BymSink *fresh_sink(void) {
+static void reset_fakes(void) {
     memset(&fake, 0, sizeof(fake));
+    memset(&output, 0, sizeof(output));
+    output.rate = 48000;
     waits = 0;
     stopping = 0;
-    BymSink *s = bym_sink_open(48000, (BymStop){ stop_now, &stopping }, NULL, 0);
+}
+
+static BymSink *open_at(int32_t rate) {
+    reset_fakes();
+    BymSink *s = bym_sink_open(rate, (BymStop){ stop_now, &stopping }, NULL, 0);
     assert(s);
     return s;
 }
+
+static BymSink *fresh_sink(void) { return open_at(48000); }
 
 static int write_frames(BymSink *s, int32_t frames, char *err) {
     static float pcm[2048 * 2];
@@ -172,6 +197,27 @@ static void hold_pauses_and_resumes_queue_immediately(void) {
     bym_sink_close(s);
 }
 
+static void device_rate_is_read_or_zero(void) {
+    reset_fakes();
+    assert(bym_sink_device_rate() == 48000);
+    output.rate = 44100;
+    assert(bym_sink_device_rate() == 44100);
+    output.rate = 0;
+    assert(bym_sink_device_rate() == 0);
+    output.missing = 1;
+    assert(bym_sink_device_rate() == 0);
+}
+
+static void a_sink_opens_at_the_requested_rate(void) {
+    int32_t rates[] = { 44100, 48000, 96000 };
+    for (int i = 0; i < 3; i++) {
+        BymSink *s = open_at(rates[i]);
+        assert(bym_sink_rate(s) == rates[i] && output.opened_rate == rates[i]);
+        bym_sink_close(s);
+    }
+    assert(bym_sink_rate(NULL) == 0);
+}
+
 int main(void) {
     refused_buffers_stay_usable();
     missing_callbacks_end_the_write();
@@ -179,5 +225,7 @@ int main(void) {
     a_queue_that_cannot_start_is_reported();
     latency_counts_queue_and_device();
     hold_pauses_and_resumes_queue_immediately();
+    device_rate_is_read_or_zero();
+    a_sink_opens_at_the_requested_rate();
     return 0;
 }

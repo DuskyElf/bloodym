@@ -119,13 +119,18 @@ priv fn match_control_key(code: u32) -> Option<core.Msg> {
     .None
 }
 
-priv fn match_panel_key(code: u32) -> Option<core.Msg> {
-    if code == '/' { return .Some(.OpenSearch) }
-    if code == 'b' { return .Some(.ToggleSidebar) }
+priv fn match_drawer_key(code: u32) -> Option<core.Msg> {
     if code == 'P' { return .Some(.ToggleDrawer(.Now)) }
     if code == 'Q' { return .Some(.ToggleDrawer(.Queue)) }
     if code == 'L' { return .Some(.ToggleDrawer(.Lyrics)) }
+    if code == 'E' { return .Some(.ToggleDrawer(.Audio)) }
     .None
+}
+
+priv fn match_panel_key(code: u32) -> Option<core.Msg> {
+    if code == '/' { return .Some(.OpenSearch) }
+    if code == 'b' { return .Some(.ToggleSidebar) }
+    match_drawer_key(code)
 }
 
 priv fn match_misc_key(code: u32) -> Option<core.Msg> {
