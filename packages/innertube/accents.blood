@@ -1,0 +1,44 @@
+namespace innertube
+
+priv const BROKEN_ACCENTS: [(str, str, str); 5] = [
+    ("抬", "cC", "çÇ"),
+    ("虄", "aonAON", "ãõñÃÕÑ"),
+    ("虂", "aeiouAEIOU", "áéíóúÁÉÍÓÚ"),
+    ("虃", "aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
+    ("虁", "aeiouAEIOU", "àèìòùÀÈÌÒÙ"),
+]
+
+fn mend_accents(text: str) -> str {
+    let out = text.clone()
+    for (broken, plain, accented) in BROKEN_ACCENTS {
+        if out.contains(broken) { out = mend(out, broken, plain, accented) }
+    }
+    out
+}
+
+priv fn mend(text: str, broken: str, plain: str, accented: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < text.len() {
+        if letter_before(text, at, broken, plain) is .Some(i) {
+            out.push_str(accented[i * 2..i * 2 + 2])
+            at += 1 + broken.len()
+        } else {
+            out.push_byte(text.byte(at))
+            at += 1
+        }
+    }
+    (try out.to_str()).ok() ?? text.clone()
+}
+
+priv fn letter_before(text: str, at: u64, broken: str, plain: str) -> Option<u64> {
+    for i in 0..plain.len() {
+        if plain.byte(i) == text.byte(at) {
+            let rest = text[at + 1..text.len()]
+            return if rest.starts_with(broken) && !is_eastern_at(rest, broken.len()) { .Some(i) } else { .None }
+        }
+    }
+    .None
+}
+
+priv fn is_eastern_at(text: str, at: u64) -> bool { at < text.len() && text.byte(at) >= 0xe3 }

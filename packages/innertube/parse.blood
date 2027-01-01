@@ -81,7 +81,7 @@ fn join_runs(c: std.json.Cursor) -> str {
         let t = read_str(item, "text")
         out.push_str(t)
     }
-    (try out.to_str()).ok() ?? ""
+    mend_accents((try out.to_str()).ok() ?? "")
 }
 
 priv fn flex_col_text(cols: std.json.Cursor, idx: u64) -> str {
