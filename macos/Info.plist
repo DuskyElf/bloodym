@@ -15,6 +15,7 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>LSEnvironment</key>
     <dict>
+        <key>MallocSpaceEfficient</key><string>1</string>
         <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     </dict>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
