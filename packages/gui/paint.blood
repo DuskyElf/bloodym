@@ -120,17 +120,21 @@ priv fn fit_side(move cut: image.Image, side: u32) -> image.Image fails { NoPict
     try { image.resample(cut, side, side, .Lanczos)? } catch { _ => fail NoPicture {} }
 }
 
-priv fn native_paint(bytes: [u8], want: Want) -> Option<Painted> needs { Painter } {
-    if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 || want.side == 0 || want.side > 2048 { return .None }
+priv fn valid_paint(bytes: [u8], want: Want) -> bool {
+    !bytes.is_empty() && bytes.len() <= 8 * 1024 * 1024 && want.side > 0 && want.side <= 2048
+}
+
+priv fn native_paint(bytes: [u8], want: Want) -> Painted needs { Painter } fails { NoPicture } {
     let side = want.side.to_u64()
     let pixels: Vec<u8> = Vec.filled(side * side * 4, 0u8)
     let ok = Painter.decode(bytes, bytes.len().to_i32(), want.side.to_i32(), mut pixels.view_of_mut())
-    if ok == 0 { return .None }
-    .Some(Painted { want: want.clone(), tint: tint_of(pixels.view_of()), pixels })
+    if ok == 0 { fail NoPicture {} }
+    Painted { want: want.clone(), tint: tint_of(pixels.view_of()), pixels }
 }
 
 pub fn paint_bytes(bytes: [u8], want: Want) -> Painted needs { Painter } fails { NoPicture } {
-    if native_paint(bytes, want) is .Some(p) { return p }
+    if !valid_paint(bytes, want) { fail NoPicture {} }
+    if on_mac() { return native_paint(bytes, want)? }
     let img = try { image.decode(bytes, image.Caps.default())? } catch { _ => fail NoPicture {} }
     let small = fit_side(square(move img), want.side)?
     Painted { want: want.clone(), tint: tint_of(small.pixels), pixels: small.pixels }
@@ -200,7 +204,7 @@ priv fn stock_one(cache: str, want: Want, gate: CoverGate) needs { http.Client, 
     if looks_like_image(bytes.view_of()) { keep_picture(cache, want, bytes) }
 }
 
-priv fn step_cover(dir: str, cache: str, l: Lines) -> bool needs { http.Client, std.sys.Fs, std.sys.Clock, std.os.Libc, Painter } {
+priv fn step_visible(dir: str, cache: str, l: Lines) -> bool needs { http.Client, std.sys.Fs, std.sys.Clock, std.os.Libc, Painter } {
     if l.art_wants.try_recv().ok() is .Some(want) {
         paint_into(dir, cache, want, l.art, l.wake, l.cover_gate)
         return true
@@ -209,6 +213,12 @@ priv fn step_cover(dir: str, cache: str, l: Lines) -> bool needs { http.Client, 
         paint_into(dir, cache, want, l.painted, l.wake, l.cover_gate)
         return true
     }
+    false
+}
+
+fn step_cover(dir: str, cache: str, take_stock: bool, l: Lines) -> bool needs { http.Client, std.sys.Fs, std.sys.Clock, std.os.Libc, Painter } {
+    if step_visible(dir, cache, l) { return true }
+    if !take_stock { return false }
     if l.stock.try_recv().ok() is .Some(want) {
         if !cache.is_empty() { stock_one(cache, want, l.cover_gate) }
         return true
@@ -216,15 +226,22 @@ priv fn step_cover(dir: str, cache: str, l: Lines) -> bool needs { http.Client, 
     false
 }
 
-pub fn covers_worker(dir: str, cache: str, tidy: bool, l: Lines) needs { http.Client, std.sys.Fs, std.sys.Clock, std.os.Libc, Painter } {
-    if tidy { tidy_covers(cache, COVERS_KEPT) }
+priv fn run_covers(dir: str, cache: str, take_stock: bool, l: Lines, bell: std.sync.Channel<()>) needs { http.Client, std.sys.Fs, std.sys.Clock, std.os.Libc, Painter } {
     while true {
-        if step_cover(dir, cache, l) {
-            let _ = l.cover_bell.try_recv()
+        if step_cover(dir, cache, take_stock, l) {
+            let _ = bell.try_recv()
             continue
         }
-        if (try l.cover_bell.recv()).ok() is .None { break }
+        if (try bell.recv()).ok() is .None { break }
     }
+}
+
+pub fn covers_worker(dir: str, cache: str, primary: bool, l: Lines) needs { http.Client, std.sys.Fs, std.sys.Clock, std.os.Libc, Painter } {
+    if primary {
+        tidy_covers(cache, COVERS_KEPT)
+        return run_covers(dir, cache, false, l, l.want_bell)
+    }
+    run_covers(dir, cache, true, l, l.stock_bell)
 }
 
 pub fn tidy_covers(cache: str, most: u64) needs { std.sys.Fs } {

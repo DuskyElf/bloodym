@@ -17,44 +17,6 @@ RSS_RE = re.compile(r"(\d+)\s+maximum resident set size")
 GLYPH_RE = re.compile(r"glyph_us=(\d+)/(\d+)/(\d+)/(\d+)")
 PRESENT_RE = re.compile(r"present_us=(\d+)/(\d+)/(\d+)/(\d+)")
 
-JSC_BENCH_C = """
-#include "jsc_unlock.h"
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-
-static double now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
-}
-
-static int cmp_d(const void *a, const void *b) {
-    double x = *(const double *)a, y = *(const double *)b;
-    return (x > y) - (x < y);
-}
-
-int main(int argc, char **argv) {
-    if (argc < 2) return 2;
-    uint8_t out[256];
-    double t0 = now_ms();
-    int32_t n = bym_jsc_unlock(argv[1], "sig_abc123", "pace_xyz9", out, sizeof(out));
-    double cold_ms = now_ms() - t0;
-    if (n <= 0 || strstr((char *)out, "sig_abc123") == NULL) return 3;
-    double warm[20];
-    for (int i = 0; i < 20; i++) {
-        double a = now_ms();
-        n = bym_jsc_unlock(argv[1], "sig_abc123", "pace_xyz9", out, sizeof(out));
-        warm[i] = (now_ms() - a) * 1000.0;
-        if (n <= 0) return 4;
-    }
-    qsort(warm, 20, sizeof(double), cmp_d);
-    printf("{\\"jsc_cold_ms\\": %.3f, \\"jsc_warm_us\\": %.2f}\\n", cold_ms, warm[10]);
-    return 0;
-}
-"""
-
 ENGINE_BENCH_C = """
 #define _DARWIN_C_SOURCE
 #include "engine.h"
@@ -405,30 +367,33 @@ def write_fake_player(path):
     path.write_text(body, encoding="utf-8")
 
 
-def measure_unlock(app_dir, tmp):
-    player = tmp / "player.js"
-    write_fake_player(player)
-    src = tmp / "jsc_bench.c"
-    exe = tmp / "jsc_bench"
-    src.write_text(JSC_BENCH_C, encoding="utf-8")
+def ensure_unlocker(app_dir, tmp):
+    helper = app_dir / "Contents/MacOS/bloodym-unlock"
+    if helper.exists():
+        return helper
+    exe = tmp / "bloodym-unlock"
     subprocess.run(
         [
-            "clang", "-O2", "-fobjc-arc", "-Ipackages/innertube/c",
-            "packages/innertube/c/jsc_unlock_macos.m", str(src),
+            "clang", "-O2", "-fobjc-arc", "macos/unlock.m",
             "-framework", "Foundation", "-framework", "JavaScriptCore", "-o", str(exe),
         ],
         check=True,
     )
-    out = json.loads(subprocess.check_output([str(exe), str(player)], text=True))
-    helper = app_dir / "Contents/MacOS/bloodym-unlock"
-    if helper.exists():
-        cli = []
-        for _ in range(5):
-            t0 = time.perf_counter()
-            subprocess.run([str(helper), "unlock", str(player), "sig_abc123", "pace_xyz9"], capture_output=True, check=True)
-            cli.append((time.perf_counter() - t0) * 1000.0)
-        out["unlock_cli_ms"] = round(statistics.median(cli), 2)
-    return out
+    return exe
+
+
+def measure_unlock(app_dir, tmp):
+    player = tmp / "player.js"
+    write_fake_player(player)
+    helper = ensure_unlocker(app_dir, tmp)
+    cli = []
+    for _ in range(5):
+        t0 = time.perf_counter()
+        res = subprocess.run([str(helper), "unlock", str(player), "sig_abc123", "pace_xyz9"], capture_output=True, text=True, check=True)
+        if "sig_abc123" not in res.stdout:
+            raise RuntimeError("unexpected unlock output")
+        cli.append((time.perf_counter() - t0) * 1000.0)
+    return {"unlock_cli_ms": round(statistics.median(cli), 2)}
 
 
 def build_engine_bench(tmp):

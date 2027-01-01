@@ -8,9 +8,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <xcb/xcb.h>
-#ifdef __GLIBC__
-#include <malloc.h>
-#endif
 
 #define GLASS_MAX_WINS 16u
 #define GLASS_WM_WITHDRAWN 0u
@@ -302,12 +299,10 @@ void bym_glass_wake(int32_t fd) {
     (void)fd;
 }
 
-void bym_glass_trim_heap(void) {
-#ifdef __GLIBC__
-    (void)malloc_trim(0);
-#endif
-}
-
 int bym_glass_seen(void) {
     return atomic_load(&glass_seen);
+}
+
+int bym_glass_deep_hidden(void) {
+    return atomic_load(&glass_seen) == 0 ? 1 : 0;
 }

@@ -22,29 +22,38 @@ priv fn run_cli_search(query: str) -> u8 needs { http.Client, std.sys.Clock, std
     0
 }
 
-priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) -> u8 needs {
-    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.SixLine, std.tasks.Tasks
-} {
-    let config = tui.RunConfig { title: "Bloodym", mouse: true }
+priv fn open_tui(config: tui.RunConfig) -> tui.Runtime<core.Msg> needs { std.sys.Env } {
     let rt = tui.Runtime.new<core.Msg>(120, 36, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
     rt.set_theme(blood_theme())
-    let wake = terminal.WakeChannel.open()
-    defer terminal.WakeChannel.close(move wake)
-    let waker = wake.waker()
-    let l = lanes.Lanes.open()
-    defer l.release()
-    let state = move initial
+    rt
+}
+
+priv fn seed_tui(mut state: core.State, l: lanes.Lanes, live: bool) {
     if live { prepare(mut state) }
     l.order(.SetVolume { volume: state.play.volume, muted: state.play.muted })
     l.order(.SetAudio(state.audio.clone()))
     flush_effects(mut state, l)
+}
+
+priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) -> u8 needs {
+    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.SixLine, std.tasks.Tasks
+} {
+    let config = tui.RunConfig { title: "Bloodym", mouse: true }
+    let rt = open_tui(config)
+    let wake = terminal.WakeChannel.open()
+    defer terminal.WakeChannel.close(move wake)
+    let l = lanes.Lanes.open()
+    defer l.release()
+    let state = move initial
+    seed_tui(mut state, l, live)
     let status: i32 = 0
-    provide { FromTerminal(waker) } {
+    provide { FromTerminal(wake.waker()) } {
         scope {
             let library = fork { lanes.library_worker("", l) }
             let fast = fork { lanes.fast_worker("", l) }
             let words = fork { lanes.words_worker(l) }
-            let streams = fork { lanes.stream_lanes_worker(innertube.Lock {}, innertube.Lock {}, l.streams, live, l.inbox) }
+            let now = fork { lanes.stream_worker(innertube.Lock {}, l.streams.now, live, l.inbox) }
+            let ahead = fork { lanes.stream_worker(innertube.Lock {}, l.streams.ahead, false, l.inbox) }
             let sound = fork { lanes.audio_worker(false, l) }
             status = tui.run(
                 mut rt, mut state, config, wake, l.inbox,
@@ -56,7 +65,8 @@ priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) ->
             let _ = library.join()
             let _ = fast.join()
             let _ = words.join()
-            let _ = streams.join()
+            let _ = now.join()
+            let _ = ahead.join()
             let _ = sound.join()
         }
     }
@@ -103,21 +113,24 @@ priv fn run_headless_cmd(args: Vec<str>) -> u8 needs { std.sys.Host, audio.Nativ
     write_report(run_bench_iters(dir, iters))
 }
 
-priv fn is_headless_flag(flag: str) -> bool {
-    flag == "--replay" || flag == "--bench" || flag == "--growth"
+priv fn arg_or(args: Vec<str>, fallback: str) -> str {
+    if args.len() > 1 { args[1].clone() } else { fallback.clone() }
+}
+
+priv fn try_cli_search(args: Vec<str>) -> u8 needs { http.Client, std.sys.Clock, std.sys.Stdio } {
+    if args.len() > 1 { run_cli_search(args[1]) } else { 1 }
 }
 
 priv fn dispatch_flag(args: Vec<str>) -> u8 needs {
     std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.SixLine, std.tasks.Tasks
 } {
-    if is_headless_flag(args[0]) { return run_headless_cmd(args) }
-    if args[0] == "--demo" {
-        let dir = if args.len() > 1 { args[1].clone() } else { "fixtures" }
-        return run_tui_session(seed_demo_state(dir), false, "")
+    match args[0] {
+        "--replay" | "--bench" | "--growth" => run_headless_cmd(args)
+        "--demo" => run_tui_session(seed_demo_state(arg_or(args, "fixtures")), false, "")
+        "--live-check" => run_live_check(arg_or(args, ""))
+        "--search" => try_cli_search(args)
+        _ => 1
     }
-    if args[0] == "--live-check" { return run_live_check(if args.len() > 1 { args[1].clone() } else { "" }) }
-    if args[0] == "--search" && args.len() > 1 { return run_cli_search(args[1]) }
-    1
 }
 
 priv fn dispatch_args(args: Vec<str>) -> u8 needs {

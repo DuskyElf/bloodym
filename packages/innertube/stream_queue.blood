@@ -158,45 +158,30 @@ pub fn StreamQueue.next(q: StreamQueue, mut desk: Desk) -> Option<Vec<core.Msg>>
     .Some(q.run_job(mut desk, move job))
 }
 
-pub fn StreamQueue.try_next(q: StreamQueue, mut desk: Desk) -> Option<Vec<core.Msg>> needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, SixLine } {
-    let .Some(job) = q.jobs.try_recv().ok() else { return .None }
-    .Some(q.run_job(mut desk, move job))
-}
-
 pub struct StreamLanes {
     pub now: StreamQueue
     pub ahead: StreamQueue
-    priv wake: std.sync.Channel<()>
 }
 
 pub fn StreamLanes.new() -> StreamLanes {
     let shared = std.sync.Shared.new_mutex<str>("")
-    StreamLanes { now: StreamQueue.with_guest(shared.share()), ahead: StreamQueue.with_guest(move shared), wake: std.sync.Channel.unbounded() }
+    StreamLanes { now: StreamQueue.with_guest(shared.share()), ahead: StreamQueue.with_guest(move shared) }
 }
 
 pub fn StreamLanes.release(move l: StreamLanes) {
-    let StreamLanes { now, ahead, wake } = move l
+    let StreamLanes { now, ahead } = move l
     StreamQueue.release(move now)
     StreamQueue.release(move ahead)
-    std.sync.Channel.release(move wake)
 }
 
 pub fn StreamLanes.close(l: StreamLanes) {
     l.now.close()
     l.ahead.close()
-    std.sync.Channel.close(l.wake)
-    let stale: Vec<()> = []
-    let _ = l.wake.drain(mut stale)
-}
-
-pub fn StreamLanes.wait(l: StreamLanes) -> bool {
-    (try l.wake.recv()).ok() is .Some(_)
 }
 
 pub fn StreamLanes.session(l: StreamLanes, account: Account) {
     l.now.session(account)
     l.ahead.session(account)
-    let _ = l.wake.try_send(())
 }
 
 priv fn StreamLanes.play(l: StreamLanes, track_idx: u32, id: str) {
@@ -204,9 +189,7 @@ priv fn StreamLanes.play(l: StreamLanes, track_idx: u32, id: str) {
         l.now.cancel()
         return
     }
-    l.ahead.cancel()
     l.now.request(id, .Some(track_idx))
-    let _ = l.wake.try_send(())
 }
 
 priv fn StreamLanes.cancel(l: StreamLanes) {
@@ -217,10 +200,7 @@ priv fn StreamLanes.cancel(l: StreamLanes) {
 pub fn StreamLanes.takes(l: StreamLanes, ask: core.Ask) -> bool {
     match ask {
         .ResolveAndPlay { track_idx, video_id } => l.play(track_idx, video_id)
-        .Prefetch { video_id } => {
-            l.ahead.request(video_id, .None)
-            let _ = l.wake.try_send(())
-        }
+        .Prefetch { video_id } => l.ahead.request(video_id, .None)
         .DropStream => l.cancel()
         _ => return false
     }

@@ -87,23 +87,6 @@ pub fn stream_worker(lock: innertube.Lock, lane: innertube.StreamQueue, greet: b
     }
 }
 
-pub fn stream_lanes_worker(quick: innertube.Lock, patient: innertube.Lock, streams: innertube.StreamLanes, greet: bool, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks, innertube.SixLine, Front } {
-    let now = innertube.Desk { lock: quick.clone() }
-    let ahead = innertube.Desk { lock: patient.clone() }
-    if greet { streams.now.greet(mut now) }
-    while true {
-        if streams.now.try_next(mut now) is .Some(news) {
-            tell_all(news, inbox)
-            continue
-        }
-        if streams.ahead.try_next(mut ahead) is .Some(news) {
-            tell_all(news, inbox)
-            continue
-        }
-        if !streams.wait() { break }
-    }
-}
-
 pub fn words_worker(l: Lanes) needs { http.Client, Front } {
     while (try l.words.recv()).ok() is .Some(first) {
         let waiting: Vec<Call> = [move first]

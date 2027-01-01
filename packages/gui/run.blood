@@ -5,17 +5,19 @@ priv const COVERS_KEPT: u64 = 2_000
 
 struct Lines {
     lanes: lanes.Lanes
-    chores: std.sync.Channel<Errand>
+    doors: std.sync.Channel<Errand>
+    upkeep: std.sync.Channel<Chore>
     updates: std.sync.Channel<UpdateNews>
     likes: std.sync.Channel<lanes.Call>
     finds: std.sync.Channel<lanes.Call>
-    desk_bell: std.sync.Channel<()>
+    back_bell: std.sync.Channel<()>
     wants: std.sync.Channel<Want>
     stock: std.sync.Channel<Want>
     painted: std.sync.Channel<Painted>
     art_wants: std.sync.Channel<Want>
     art: std.sync.Channel<Painted>
-    cover_bell: std.sync.Channel<()>
+    want_bell: std.sync.Channel<()>
+    stock_bell: std.sync.Channel<()>
     cover_gate: CoverGate
     wake: Wake
 }
@@ -23,36 +25,40 @@ struct Lines {
 fn Lines.open() -> Lines needs { std.os.Libc, std.sys.ProcSys } {
     Lines {
         lanes: lanes.Lanes.open()
-        chores: std.sync.Channel.unbounded()
+        doors: std.sync.Channel.unbounded()
+        upkeep: std.sync.Channel.unbounded()
         updates: std.sync.Channel.unbounded()
         likes: std.sync.Channel.unbounded()
         finds: std.sync.Channel.unbounded()
-        desk_bell: std.sync.Channel.unbounded()
+        back_bell: std.sync.Channel.unbounded()
         wants: std.sync.Channel.unbounded()
         stock: std.sync.Channel.unbounded()
         painted: std.sync.Channel.unbounded()
         art_wants: std.sync.Channel.unbounded()
         art: std.sync.Channel.unbounded()
-        cover_bell: std.sync.Channel.unbounded()
+        want_bell: std.sync.Channel.unbounded()
+        stock_bell: std.sync.Channel.unbounded()
         cover_gate: CoverGate.new()
         wake: Wake.open()
     }
 }
 
 fn Lines.release(move l: Lines) {
-    let Lines { lanes: shared, chores, updates, likes, finds, desk_bell, wants, stock, painted, art_wants, art, cover_bell, cover_gate, .. } = move l
+    let Lines { lanes: shared, doors, upkeep, updates, likes, finds, back_bell, wants, stock, painted, art_wants, art, want_bell, stock_bell, cover_gate, .. } = move l
     lanes.Lanes.release(move shared)
-    std.sync.Channel.release(move chores)
+    std.sync.Channel.release(move doors)
+    std.sync.Channel.release(move upkeep)
     std.sync.Channel.release(move updates)
     std.sync.Channel.release(move likes)
     std.sync.Channel.release(move finds)
-    std.sync.Channel.release(move desk_bell)
+    std.sync.Channel.release(move back_bell)
     std.sync.Channel.release(move wants)
     std.sync.Channel.release(move stock)
     std.sync.Channel.release(move painted)
     std.sync.Channel.release(move art_wants)
     std.sync.Channel.release(move art)
-    std.sync.Channel.release(move cover_bell)
+    std.sync.Channel.release(move want_bell)
+    std.sync.Channel.release(move stock_bell)
     cover_gate.release()
 }
 
@@ -62,49 +68,55 @@ priv fn close_bell(bell: std.sync.Channel<()>) {
     let _ = bell.drain(mut stale)
 }
 
-priv fn Lines.hang_up(l: Lines) {
+fn Lines.hang_up(l: Lines) {
     l.lanes.close()
-    std.sync.Channel.close(l.chores)
+    std.sync.Channel.close(l.doors)
+    std.sync.Channel.close(l.upkeep)
     std.sync.Channel.close(l.likes)
     std.sync.Channel.close(l.finds)
-    close_bell(l.desk_bell)
+    close_bell(l.back_bell)
     std.sync.Channel.close(l.wants)
     std.sync.Channel.close(l.stock)
     std.sync.Channel.close(l.art_wants)
-    close_bell(l.cover_bell)
+    close_bell(l.want_bell)
+    close_bell(l.stock_bell)
 }
 
-priv fn Lines.ring_desk(l: Lines) { let _ = l.desk_bell.try_send(()) }
+priv fn Lines.ring_back(l: Lines) { let _ = l.back_bell.try_send(()) }
 
-priv fn Lines.ring_cover(l: Lines) { let _ = l.cover_bell.try_send(()) }
+priv fn Lines.ring_wants(l: Lines) {
+    let _ = l.want_bell.try_send(())
+    let _ = l.stock_bell.try_send(())
+}
+
+priv fn Lines.ring_stock(l: Lines) { let _ = l.stock_bell.try_send(()) }
 
 priv fn Lines.ask(l: Lines, move ask: core.Ask) {
     if ask is .LoadLikes { .. } | .Rate { .. } {
         let _ = l.likes.try_send(.Core(move ask))
-        return l.ring_desk()
+        return l.ring_back()
     }
-    let wakes = ask is .Search { .. } | .FetchLyrics { .. } | .KeepMix { .. }
-    if ask is .Search { .. } { let _ = l.finds.try_send(.Core(ask.clone())) }
+    if ask is .Search { .. } {
+        let _ = l.finds.try_send(.Core(ask.clone()))
+        l.ring_back()
+    }
     l.lanes.take(.Core(move ask))
-    if wakes { l.ring_desk() }
 }
 
 fn Lines.hand_out(l: Lines, move errand: Errand) {
     match move errand {
         .Core(ask) => l.ask(move ask)
-        .Mix { id } => {
-            l.lanes.take(.Mix { id })
-            l.ring_desk()
-        }
-        other => { let _ = l.chores.try_send(move other) }
+        .Mix { id } => l.lanes.take(.Mix { id })
+        .Update(chore) => { let _ = l.upkeep.try_send(chore) }
+        other => { let _ = l.doors.try_send(move other) }
     }
 }
 
 fn Lines.admit(l: Lines, account: innertube.Account) {
     let _ = l.likes.try_send(.Session(account.clone()))
     let _ = l.finds.try_send(.Session(account.clone()))
+    l.ring_back()
     l.lanes.session(account)
-    l.ring_desk()
 }
 
 priv fn Lines.pass(l: Lines, mut s: State) {
@@ -126,10 +138,9 @@ priv fn Lines.pump(l: Lines, mut s: State, mut cmds: ui.Cmds<Msg>) needs { NowCe
     let news: Vec<core.Msg> = []
     let _ = l.lanes.inbox.drain(mut news)
     for msg in move news {
-        if msg is .HomeLoaded { .. } { l.ring_desk() }
         for want in covers_ahead(msg, s.scale) {
             let _ = l.stock.try_send(want.clone())
-            l.ring_cover()
+            l.ring_stock()
         }
         hear(mut s, move msg)
     }
@@ -140,8 +151,7 @@ priv fn Lines.pump(l: Lines, mut s: State, mut cmds: ui.Cmds<Msg>) needs { NowCe
     s.carry_on(mut cmds)
 }
 
-priv fn Lines.turn(l: Lines, mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, save: str) needs { Glass, NowCenter, std.os.Libc, std.sys.Clock, std.sys.Fs } {
-    s.hidden = Glass.seen() == 0
+priv fn Lines.turn(l: Lines, mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, save: str) needs { NowCenter, std.os.Libc, std.sys.Clock, std.sys.Fs } {
     s.now_ns = std.sys.Clock.now()
     s.core.wall_s = lanes.wall_s()
     if msg is .Pump { l.pump(mut s, mut cmds) } else { on(mut s, move msg, mut cmds) }
@@ -171,7 +181,26 @@ priv fn Lines.change_art(l: Lines, cover: str) needs { NowCenter } {
     let _ = l.art_wants.drain(mut stale)
     if !cover.is_empty() {
         let _ = l.art_wants.try_send(want_of(cover, .Big, 2.0))
-        l.ring_cover()
+        l.ring_wants()
+    }
+}
+
+priv fn hang_one(mut sh: ui.Window, mut look: Covers, move p: Painted) -> bool needs { ui.WindowHost } {
+    let Painted { want, pixels, tint } = move p
+    look.landed()
+    if pixels.is_empty() {
+        look.missing(move want)
+        return false
+    }
+    if look.has(want) { return false }
+    look.put(want.clone(), sh.upload_image(pixels, want.side.to_u64(), want.side.to_u64()), tint)
+    true
+}
+
+priv fn Lines.dispatch_wants(l: Lines, mut look: Covers) {
+    for want in look.send_out(COVER_HANDS + 2) {
+        let _ = l.wants.try_send(want.clone())
+        l.ring_wants()
     }
 }
 
@@ -179,23 +208,12 @@ priv fn Lines.hang_pictures(l: Lines, mut sh: ui.Window, mut look: Covers) -> bo
     let news: Vec<Painted> = []
     let any = l.painted.drain(mut news) > 0
     let hung = false
-    for p in move news {
-        let Painted { want, pixels, tint } = move p
-        look.landed()
-        if pixels.is_empty() {
-            look.missing(move want)
-        } else if !look.has(want) {
-            look.put(want.clone(), sh.upload_image(pixels, want.side.to_u64(), want.side.to_u64()), tint)
-            hung = true
-        }
-    }
+    for p in move news { if hang_one(mut sh, mut look, move p) { hung = true } }
     if hung { look.forget_missing() }
-    for gone in look.trim() { sh.release_image(gone) }
-    for want in look.send_out(COVER_HANDS + 2) {
-        let _ = l.wants.try_send(want.clone())
-        l.ring_cover()
-    }
-    any
+    let trimmed = look.trim()
+    for gone in trimmed { sh.release_image(gone) }
+    l.dispatch_wants(mut look)
+    any || !trimmed.is_empty()
 }
 
 pub struct Launch {
@@ -214,40 +232,31 @@ priv fn Launch.lock(k: Launch, patient: bool) -> innertube.Lock {
     innertube.Lock { helper: k.unlocker.clone(), dir: k.player.clone(), patient }
 }
 
-priv fn note_visibility(mut s: State, l: Lines, mut was_seen: bool) -> bool needs { Glass, std.sys.Clock } {
+priv fn note_visibility(mut r: ui.app.Runner<ui.app.Main, Msg>, mut s: State, l: Lines, mut was_seen: bool) needs { Glass, std.sys.Clock } {
     let seen = Glass.seen() != 0
-    s.hidden = !seen
     let returned = seen && !was_seen
-    if returned {
-        let _ = l.lanes.orders.try_send(.Wake)
-        s.core.wall_s = lanes.wall_s()
-        come_back(mut s)
-        l.pass(mut s)
-    }
     was_seen = seen
-    returned
+    if !returned { return }
+    let _ = l.lanes.orders.try_send(.Wake)
+    s.core.wall_s = lanes.wall_s()
+    come_back(mut s)
+    l.pass(mut s)
+    if r.is_open(ui.app.MAIN) { r.invalidate(ui.app.MAIN) }
 }
 
 priv fn drop_painted(l: Lines, mut look: Covers) {
     let news: Vec<Painted> = []
-    for _ in 0..l.painted.drain(mut news) { look.landed() }
+    let _ = l.painted.drain(mut news)
+    for p in move news { look.dropped(p.want) }
 }
 
 priv fn release_stale(mut w: ui.Window, mut look: Covers, s: State) -> bool needs { ui.WindowHost } {
     let gone = look.rescale(s.scale)
-    if !s.staged() {
-        for id in look.drop_wide() { gone.push(id) }
-    }
     for id in gone { w.release_image(id) }
     !gone.is_empty()
 }
 
-priv fn paint_window(mut w: ui.Window, l: Lines, mut look: Covers, s: State, dressed: bool, seen: bool) -> bool needs { ui.WindowHost } {
-    if !seen {
-        drop_painted(l, mut look)
-        for id in look.evict_hidden() { w.release_image(id) }
-        return false
-    }
+priv fn paint_window(mut w: ui.Window, l: Lines, mut look: Covers, s: State, dressed: bool) -> bool needs { ui.WindowHost } {
     let changed = release_stale(mut w, mut look, s)
     if !dressed && w.font_features(DIGITS, "tnum") { changed = true }
     if l.hang_pictures(mut w, mut look) { changed = true }
@@ -255,34 +264,32 @@ priv fn paint_window(mut w: ui.Window, l: Lines, mut look: Covers, s: State, dre
     changed
 }
 
-priv fn shrink_scene(mut lw: ui.app.WindowSlot<ui.app.Main, Msg>, scale: f32) needs { Glass } {
-    if lw.session.scene.slab.shown.ghost_cap <= 16 { return }
-    let fresh = ui.Session.open_in<Msg>(lw.session.window, 16, lw.session.scene.slab.v.vw, lw.session.scene.slab.v.vh)
-    fresh.scene.now_ns = lw.session.scene.now_ns
-    fresh.scene.shown_ns = lw.session.scene.shown_ns
-    fresh.scene.fullscreen = lw.session.scene.fullscreen
-    fresh.scene.set_pixel_scale(scale)
-    fresh.scene.later = std.mem.replace(mut lw.session.scene.later, [])
-    lw.session = move fresh
-    Glass.trim_heap()
+priv fn evict_deep(mut lw: ui.app.WindowSlot<ui.app.Main, Msg>, l: Lines, mut look: Covers) needs { ui.WindowHost } {
+    drop_painted(l, mut look)
+    for id in look.evict_hidden() { lw.sh.release_image(id) }
+    lw.session.scene.trim()
+    let _ = std.mem.trim_heap()
 }
 
-priv fn sync_slot(mut lw: ui.app.WindowSlot<ui.app.Main, Msg>, l: Lines, mut look: Covers, s: State, dressed: bool, seen: bool) -> bool needs { ui.WindowHost, Glass } {
-    let changed = paint_window(mut lw.sh, l, mut look, s, dressed, seen)
-    if seen {
-        let _ = lw.sh.set_cursor(if look.over_edge.get() { .ResizeEW } else { .Default })
-    } else {
-        shrink_scene(mut lw, s.scale)
+priv fn sync_slot(mut lw: ui.app.WindowSlot<ui.app.Main, Msg>, l: Lines, mut look: Covers, s: State, dressed: bool, seen: bool, deep: bool) -> bool needs { ui.WindowHost } {
+    if deep {
+        evict_deep(mut lw, l, mut look)
+        return false
     }
+    if !seen { return false }
+    let changed = paint_window(mut lw.sh, l, mut look, s, dressed)
+    let _ = lw.sh.set_cursor(if look.over_edge.get() { .ResizeEW } else { .Default })
     changed
 }
 
-priv fn sync_window(mut r: ui.app.Runner<ui.app.Main, Msg>, l: Lines, mut look: Covers, s: State, mut dressed: bool, seen: bool) needs { ui.WindowHost, Glass } {
+priv fn sync_window(mut r: ui.app.Runner<ui.app.Main, Msg>, l: Lines, mut look: Covers, s: State, mut dressed: bool) needs { ui.WindowHost, Glass } {
     let .Some(ix) = r.find_slot(ui.app.MAIN) else { return }
+    let seen = Glass.seen() != 0
+    let deep = Glass.deep_hidden() != 0
     let changed = false
     if move r.take_slot(ix) is .Some(lw) {
         defer r.restore_slot(ix, move lw)
-        changed = sync_slot(mut lw, l, mut look, s, dressed, seen)
+        changed = sync_slot(mut lw, l, mut look, s, dressed, seen, deep)
     }
     if seen { dressed = true }
     if changed { r.invalidate(ui.app.MAIN) }
@@ -301,7 +308,7 @@ priv fn window_loop(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Win
     let dressed = false
     let was_seen = false
     while !s.core.quit {
-        if note_visibility(mut s, l, mut was_seen) && r.is_open(ui.app.MAIN) { r.invalidate(ui.app.MAIN) }
+        note_visibility(mut r, mut s, l, mut was_seen)
         let more = r.next(
             mut s,
             { _s, mut sh =>
@@ -314,7 +321,7 @@ priv fn window_loop(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Win
             { mut s, move m, mut c => l.turn(mut s, move m, mut c, launch.save) },
         )
         if !more { break }
-        if r.is_open(ui.app.MAIN) { sync_window(mut r, l, mut look, s, mut dressed, Glass.seen() != 0) }
+        sync_window(mut r, l, mut look, s, mut dressed)
     }
     if dressed { 0 } else { 2 }
 }
@@ -324,9 +331,13 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
     provide { FromWindow(l.wake) } {
         scope {
             let library = fork { lanes.library_worker(launch.fixtures, l.lanes) }
-            let desk = fork { desk_worker(launch.fixtures, l) }
-            let streams = fork { lanes.stream_lanes_worker(launch.lock(false), launch.lock(true), l.lanes.streams, true, l.lanes.inbox) }
-            let chores = fork { chore_worker(launch.helper, launch.updater, l) }
+            let fast = fork { lanes.fast_worker(launch.fixtures, l.lanes) }
+            let words = fork { lanes.words_worker(l.lanes) }
+            let back = fork { back_worker(l) }
+            let now = fork { lanes.stream_worker(launch.lock(false), l.lanes.streams.now, true, l.lanes.inbox) }
+            let ahead = fork { lanes.stream_worker(launch.lock(true), l.lanes.streams.ahead, false, l.lanes.inbox) }
+            let door = fork { account_worker(launch.helper, l) }
+            let upkeep = fork { update_worker(launch.updater, l) }
             let sound = fork { lanes.audio_worker(launch.silent, l.lanes) }
             status = window_loop(mut s, l, launch)
             l.hang_up()
@@ -334,9 +345,13 @@ priv fn run_lanes(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Windo
             let _ = sound.join()
             std.os.exit(status)
             let _ = library.join()
-            let _ = desk.join()
-            let _ = streams.join()
-            let _ = chores.join()
+            let _ = fast.join()
+            let _ = words.join()
+            let _ = back.join()
+            let _ = now.join()
+            let _ = ahead.join()
+            let _ = door.join()
+            let _ = upkeep.join()
         }
     }
     status

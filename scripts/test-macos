@@ -11,12 +11,27 @@ scripts/test-update &
 updates=$!
 flags=(-fobjc-arc -O2 -Wall -Wextra -Werror -mmacosx-version-min=15.0 -Ipackages/gui/c)
 clang "${flags[@]}" -c packages/gui/c/now_playing_macos.m -o "$dir/now_playing.o"
+clang "${flags[@]}" -c packages/gui/c/glass_macos.m -o "$dir/glass.o"
+clang "${flags[@]}" -c packages/gui/c/paint_macos.m -o "$dir/paint.o"
 clang "${flags[@]}" -g -fsanitize=address,undefined scripts/now_playing_test.m \
   -framework Cocoa -framework MediaPlayer -o "$dir/now_playing_test"
 "$dir/now_playing_test"
-clang "${flags[@]}" -Ipackages/innertube/c -g -fsanitize=address,undefined \
-  packages/innertube/c/jsc_unlock_macos.m scripts/jsc_unlock_test.m \
-  -framework Foundation -framework JavaScriptCore -o "$dir/jsc_unlock_test"
-"$dir/jsc_unlock_test" "$dir"
+clang "${flags[@]}" -g -fsanitize=address,undefined macos/unlock.m \
+  -framework Foundation -framework JavaScriptCore -o "$dir/bloodym-unlock"
+
+echo '_result.sig = s => "s:" + s; _result.n = n => "n:" + n;' >"$dir/good.js"
+echo '_result.sig = s => s; _result.n = n => undefined;' >"$dir/half.js"
+echo 'x{{{' >"$dir/broken.js"
+printf '\xff\xfe' >"$dir/binary.js"
+: >"$dir/empty.js"
+
+[ "$("$dir/bloodym-unlock" unlock "$dir/good.js" abc xyz)" = $'s:abc\nn:xyz' ]
+for name in half broken binary empty missing; do
+  if "$dir/bloodym-unlock" unlock "$dir/$name.js" abc xyz >"$dir/out" 2>/dev/null || [ -s "$dir/out" ]; then
+    echo "expected refusal for $name" >&2
+    exit 1
+  fi
+done
+
 wait "$updates"
-echo "checked now playing and persistent JSC unlocker: caching, reloads, refusals and teardown"
+echo "checked now playing, glass/paint builds, and out-of-process JSC unlocker"

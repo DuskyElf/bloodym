@@ -78,3 +78,10 @@ pub fn do_account(helper: str, l: Lines, errand: Errand) needs { std.sys.Process
         tell(l.lanes.inbox, l.wake, .AccountChanged(if errand is .SignOut { .In } else { .Out }))
     }
 }
+
+pub fn account_worker(helper: str, l: Lines) needs { std.sys.Process, std.os.Libc } {
+    if helper.is_empty() { return }
+    while (try l.doors.recv()).ok() is .Some(errand) {
+        do_account(helper, l, errand)
+    }
+}
