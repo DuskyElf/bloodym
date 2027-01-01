@@ -1,6 +1,6 @@
 cask "bloodym" do
-  version "1.2.1"
-  sha256 "2c8f23dd629fdd9470b5f0cb9f5491b89995ed782491b933b3c931b43ac568ef"
+  version "1.2.2"
+  sha256 "cffae105ada1a2201340c863da8499a5e5c8977ffd380fa63383e547043556d2"
 
   url "https://github.com/gusquadri/bloodym/releases/download/v#{version}/Bloodym.dmg"
   name "Bloodym"
