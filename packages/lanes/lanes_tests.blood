@@ -202,7 +202,7 @@ priv fn queries_told(inbox: std.sync.Channel<core.Msg>) -> Vec<str> {
     told
 }
 
-priv fn catalog_answers(asked: Vec<Call>) -> Vec<str> needs { http.Client, std.sys.Clock, std.tasks.Tasks, Front } {
+priv fn catalog_answers(asked: Vec<Call>) -> Vec<str> needs { http.Client, std.sys.Clock, Front } {
     let calls = std.sync.Channel.unbounded<Call>()
     let inbox = std.sync.Channel.unbounded<core.Msg>()
     for call in asked { let _ = calls.try_send(call.clone()) }

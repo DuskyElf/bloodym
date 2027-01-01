@@ -1,6 +1,6 @@
 namespace lanes
 
-priv const MIX_CACHE_CAP: u64 = 16
+priv const MIX_CACHE_CAP: u64 = 6
 priv const RESTS_MOST: u64 = 4
 priv const CUT_NOTE: str = "This playlist loaded only in part"
 

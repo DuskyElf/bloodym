@@ -16,21 +16,33 @@ fn draw_titles(mut v: ui.View<Msg>, look: Covers, s: State) {
     }
 }
 
-priv fn draw_number(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, over: bool, playing: bool) {
-    let live = playing && s.sounding()
+priv fn draw_active_number(mut v: ui.View<Msg>, look: Covers, over: bool, live: bool) {
     v.stack("n", ui.Box { w: px(30.0), h: px(30.0) }) { v =>
         v.decorative()
         if over { return sign(mut v, look, "p", if live { "pause" } else { "play" }, 30.0, 17.0, TEXT) }
-        if playing { return sign(mut v, look, "on", if live { "wave" } else { "pause" }, 30.0, 20.0, BLOOD) }
-        v.col("c", ui.Box { h: .Fill, justify: .Center }) { v => v.text_box("t", "${i + 1}", .Fill, px(21.0), v.style(digits(14.5, FAINT, .Center))) }
+        sign(mut v, look, "on", if live { "wave" } else { "pause" }, 30.0, 20.0, BLOOD)
+    }
+}
+
+priv fn draw_number(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, over: bool, playing: bool) {
+    if over || playing { return draw_active_number(mut v, look, over, playing && s.sounding()) }
+    v.col("n", ui.Box { w: px(30.0), h: px(30.0), justify: .Center }) { v =>
+        v.decorative()
+        v.text_box("t", "${i + 1}", .Fill, px(21.0), v.style(digits(14.5, FAINT, .Center)))
+    }
+}
+
+priv fn draw_row_art(mut v: ui.View<Msg>, look: Covers, s: State, t: core.Track) {
+    let spot = "row/${t.id}"
+    if s.flow.spot != spot { return cover(mut v, look, "c", t.cover_url, t.album, 44.0, 4.0) }
+    v.stack("art", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
+        cover(mut v, look, "c", t.cover_url, t.album, 44.0, 4.0)
+        pour_over(mut v, s, spot, 44.0, 44.0, 4.0, (22.0, 22.0))
     }
 }
 
 priv fn draw_name(mut v: ui.View<Msg>, look: Covers, s: State, t: core.Track, playing: bool) {
-    v.stack("art", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
-        cover(mut v, look, "c", t.cover_url, t.album, 44.0, 4.0)
-        pour_over(mut v, s, "row/${t.id}", 44.0, 44.0, 4.0, (22.0, 22.0))
-    }
+    draw_row_art(mut v, look, s, t)
     v.col("w", ui.Box { gap: 0.0 }) { v =>
         line(mut v, "t", t.title, .Fill, type_of(16.0, REGULAR, if playing { BRIGHT } else { TEXT }))
         line(mut v, "a", t.artist, .Fill, type_of(14.0, REGULAR, DIM))

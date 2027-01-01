@@ -89,14 +89,14 @@ priv fn check_playing() -> Verdict needs { http.Client, innertube.SixLine, audio
     }
 }
 
-priv fn open_sample(lock: innertube.Lock) -> bool needs { std.sys.Process, innertube.JscUnlock } {
+priv fn open_sample(lock: innertube.Lock) -> bool needs { std.sys.Process } {
     let signature = std.text.repeat("0123456789ABCDEF", 6)
     let sealed = innertube.Sealed { url: "https://media.example.invalid/play?n=abcdefghijklmnop", signature: signature.clone(), field: "sig", pace: "abcdefghijklmnop" }
     let .Some(url) = lock.open(sealed) else { return false }
     !url.contains("n=abcdefghijklmnop&") && !url.contains(signature)
 }
 
-priv fn check_lock(helper: str) -> Verdict needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, innertube.JscUnlock } {
+priv fn check_lock(helper: str) -> Verdict needs { http.Client, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc } {
     let .Some(dir) = (try std.os.temp_dir(std.sys.temp_dir(), "bloodym-live")).ok() else { return note("premium", .Broken, "no temporary folder") }
     defer { let _ = (try std.sys.Fs.remove_tree(dir)).ok() }
     let lock = innertube.Lock { helper: helper.clone(), dir: dir.clone(), patient: true }
@@ -105,7 +105,7 @@ priv fn check_lock(helper: str) -> Verdict needs { http.Client, std.sys.Env, std
     note("premium", .Good, "the player script unlocks")
 }
 
-pub fn run_live_check(helper: str) -> u8 needs { std.sys.Host, std.os.Libc, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine } {
+pub fn run_live_check(helper: str) -> u8 needs { std.sys.Host, std.os.Libc, http.Client, audio.Native, innertube.SixLine } {
     let found: Vec<Verdict> = [check_home(), check_playing()]
     if !helper.is_empty() { found.push(check_lock(helper)) }
     let all = worst(found)

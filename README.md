@@ -41,7 +41,7 @@ The test uses local samples and a simulated sound device, so YouTube's response 
 
 Bloodym does not hand playback to a browser or a media player. Its engine is under 2,000 lines of C: FFmpeg decodes, and everything around it is written for streaming music.
 
-- **Plays early, then reads ahead.** Sound starts while the song is still arriving. After that it keeps up to 2 MB ready, about a minute at Premium's 256 kbps.
+- **Plays early, then reads ahead.** Sound starts while the song is still arriving. After that it keeps up to 768 KB ready, about 24 seconds at Premium's 256 kbps.
 - **Looks up the next song early**, so its address is ready when this one ends.
 - **Survives a bad network.** A lost connection resumes at the exact byte with growing pauses between tries, while the music already loaded keeps playing.
 - **Survives a lost speaker.** If the sound output fails, it opens the output again and replays from the last moment you heard.

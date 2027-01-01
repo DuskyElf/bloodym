@@ -4,7 +4,7 @@ Package {
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "core" }
-        Dep { name: "innertube", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "innertube", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "audio", allow_ffi: true }
     ]
 }

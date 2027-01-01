@@ -61,7 +61,7 @@ test "the player version and its stamp are read from the pages" {
 }
 
 test "a premium desk opens the best stream and keeps one player script" {
-    provide { std.sys.Host, JscUnlock, SixLine.Canned("") } {
+    provide { std.sys.Host, SixLine.Canned("") } {
         let dir = fresh_dir("premium")
         std.sys.Fs.make_dir_all(dir)?
         std.sys.Fs.write("$dir/0ld0ld00.1.js", std.bytes.of_str("old"))?
@@ -86,7 +86,7 @@ test "a premium desk opens the best stream and keeps one player script" {
 }
 
 test "a desk in a hurry plays as a guest until the player script is there" {
-    provide { std.sys.Host, JscUnlock, SixLine.Canned("") } {
+    provide { std.sys.Host, SixLine.Canned("") } {
         let dir = fresh_dir("hurry")
         let plain = "{\"url\":\"https://media.example.invalid/play?clen=5000\",\"mimeType\":\"audio/webm; codecs=opus\",\"bitrate\":134000}"
         provide { http.Client.Stub(.empty()) } {
@@ -109,7 +109,7 @@ test "a desk in a hurry plays as a guest until the player script is there" {
 }
 
 test "a stream that will not open falls back to the guest one" {
-    provide { std.sys.Host, JscUnlock, SixLine.Canned("") } {
+    provide { std.sys.Host, SixLine.Canned("") } {
         let dir = fresh_dir("jammed")
         let plain = "{\"itag\":251,\"url\":\"https://media.example.invalid/play?clen=5000\",\"mimeType\":\"audio/webm; codecs=opus\",\"bitrate\":134000}"
         let both = answer_of(1, "$plain,${format_of(774, "webm; codecs=opus", 268_000, "odd")}")

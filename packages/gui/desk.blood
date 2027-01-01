@@ -1,0 +1,43 @@
+namespace gui
+
+priv struct BackDesk {
+    likes: LikesDesk
+    catalog: lanes.CatalogDesk
+}
+
+priv fn BackDesk.new() -> BackDesk {
+    BackDesk { likes: LikesDesk {}, catalog: lanes.CatalogDesk.new() }
+}
+
+priv fn BackDesk.resting(d: BackDesk) -> bool { d.likes.resting() && d.catalog.resting() }
+
+priv fn drain_likes(mut d: BackDesk, l: Lines) -> bool needs { http.Client, std.sys.Clock, std.os.Libc } {
+    let waiting: Vec<lanes.Call> = []
+    if l.likes.drain(mut waiting) == 0 { return false }
+    for call in waiting {
+        for msg in d.likes.take(call) { tell(l.lanes.inbox, l.wake, msg.clone()) }
+    }
+    true
+}
+
+priv fn step_back_calls(mut d: BackDesk, l: Lines) -> bool needs { http.Client, std.sys.Clock, std.os.Libc, lanes.Front } {
+    if drain_likes(mut d, l) { return true }
+    d.catalog.step(l.finds, l.lanes.inbox)
+}
+
+priv fn back_open(bell: std.sync.Channel<()>, resting: bool) -> bool {
+    if resting { return (try bell.recv()).ok() is .Some(_) }
+    !(bell.try_recv() is .Err(.Closed))
+}
+
+pub fn back_worker(l: Lines) needs { http.Client, std.sys.Clock, std.os.Libc, lanes.Front } {
+    let d = BackDesk.new()
+    while true {
+        if step_back_calls(mut d, l) {
+            let _ = l.back_bell.try_recv()
+            continue
+        }
+        if !back_open(l.back_bell, d.resting()) { break }
+        if !d.likes.resting() { tell(l.lanes.inbox, l.wake, d.likes.turn_page()) }
+    }
+}

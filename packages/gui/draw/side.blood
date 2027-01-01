@@ -76,6 +76,27 @@ fn draw_side(mut v: ui.View<Msg>, look: Covers, s: State) {
     }
 }
 
+priv fn draw_side_art(mut v: ui.View<Msg>, look: Covers, x: Thing, open: f32) {
+    if !(x.lit && open <= 0.0) { return cover(mut v, look, "c", x.cover, x.title, 44.0, 7.0) }
+    v.stack("art", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
+        cover(mut v, look, "c", x.cover, x.title, 44.0, 7.0)
+        draw_lit(mut v)
+    }
+}
+
+priv fn draw_side_text(mut v: ui.View<Msg>, look: Covers, x: Thing, here: bool, live: bool, open: f32) {
+    if open <= 0.0 { return }
+    if open >= 1.0 && !live { return draw_side_lines(mut v, x, here) }
+    words(mut v, "w", open) { v => draw_side_words(mut v, look, x, here, live) }
+}
+
+priv fn draw_side_lines(mut v: ui.View<Msg>, x: Thing, here: bool) {
+    v.col("w", ui.Box { gap: 0.0 }) { v =>
+        line(mut v, "n", x.title, .Fill, type_of(15.5, if here { HALF } else { REGULAR }, x.name_ink()))
+        line(mut v, "b", x.note, .Fill, type_of(13.5, REGULAR, DIM))
+    }
+}
+
 priv fn draw_side_row(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, x: Thing, open: f32) {
     let here = s.page_key() == x.key
     v.row_ix(i, ui.Box { h: px(SIDE_ROW), pad: ui.Insets.xy(10.0, 1.0) }) { v =>
@@ -83,11 +104,8 @@ priv fn draw_side_row(mut v: ui.View<Msg>, look: Covers, s: State, i: u64, x: Th
             v.on_click(x.open.clone())
             if x.open is .Open(_) { bind_nook(mut v, .Side { at: i }) }
             v.describe(0, x.title)
-            v.stack("art", ui.Box { w: px(44.0), h: px(44.0) }) { v =>
-                cover(mut v, look, "c", x.cover, x.title, 44.0, 7.0)
-                if x.lit && open <= 0.0 { draw_lit(mut v) }
-            }
-            words(mut v, "w", open) { v => draw_side_words(mut v, look, x, here, x.lit && s.sounding()) }
+            draw_side_art(mut v, look, x, open)
+            draw_side_text(mut v, look, x, here, x.lit && s.sounding(), open)
         }
     }
     if x.open is .Open(card) { song_rolls(mut v, Aim { item: .Card(card.clone()) }) { dy => .SideScroll(dy) } }
@@ -99,10 +117,7 @@ priv fn draw_lit(mut v: ui.View<Msg>) {
 
 priv fn draw_side_words(mut v: ui.View<Msg>, look: Covers, x: Thing, here: bool, live: bool) {
     v.row("r", ui.Box { gap: 8.0, align: .Center }) { v =>
-        v.col("w", ui.Box { gap: 0.0 }) { v =>
-            line(mut v, "n", x.title, .Fill, type_of(15.5, if here { HALF } else { REGULAR }, x.name_ink()))
-            line(mut v, "b", x.note, .Fill, type_of(13.5, REGULAR, DIM))
-        }
+        draw_side_lines(mut v, x, here)
         if live { sign(mut v, look, "p", "loud", 20.0, 17.0, BLOOD) }
     }
 }

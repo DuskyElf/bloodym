@@ -295,6 +295,14 @@ void bym_glass_settle(void) {
     pthread_once(&glass_once, start_watcher);
 }
 
+void bym_glass_wake(int32_t fd) {
+    (void)fd;
+}
+
 int bym_glass_seen(void) {
     return atomic_load(&glass_seen);
+}
+
+int bym_glass_deep_hidden(void) {
+    return atomic_load(&glass_seen) == 0 ? 1 : 0;
 }

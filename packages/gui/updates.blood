@@ -171,14 +171,30 @@ priv fn do_chore(helper: str, l: Lines, chore: Chore) -> u64 needs { std.sys.Pro
     NEXT_LOOK_NS
 }
 
-pub fn update_worker(helper: str, l: Lines) needs { std.sys.Process, std.os.Libc } {
-    if helper.is_empty() { return }
-    let wait = FIRST_LOOK_NS
+@derive(Copy)
+priv enum UpdateStep { Got(Chore), Tick, Done }
+
+priv fn wait_ns(due_ns: u64) -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if due_ns > now { due_ns - now } else { 0u64 }
+}
+
+priv fn next_chore(upkeep: std.sync.Channel<Chore>, due_ns: u64) -> UpdateStep needs { std.sys.Clock } {
+    match upkeep.recv_timeout(wait_ns(due_ns)) {
+        .Ok(chore) => .Got(chore)
+        .Err(.Timeout) => .Tick
+        .Err(.Closed) => .Done
+    }
+}
+
+pub fn update_worker(updater: str, l: Lines) needs { std.sys.Process, std.sys.Clock, std.os.Libc } {
+    if updater.is_empty() { return }
+    let due_ns = std.sys.Clock.now() + FIRST_LOOK_NS
     while true {
-        match l.chores.recv_timeout(wait) {
-            .Ok(errand) => if errand is .Update(chore) { wait = do_chore(helper, l, chore) }
-            .Err(.Timeout) => wait = check_update(helper, l)
-            .Err(.Closed) => break
+        match next_chore(l.upkeep, due_ns) {
+            .Got(chore) => due_ns = std.sys.Clock.now() + do_chore(updater, l, chore)
+            .Tick => due_ns = std.sys.Clock.now() + check_update(updater, l)
+            .Done => break
         }
     }
 }
