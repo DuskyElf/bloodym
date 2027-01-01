@@ -116,7 +116,7 @@ priv fn Lines.pump(l: Lines, mut s: State, mut cmds: ui.Cmds<Msg>) needs { NowCe
 
 priv fn Lines.turn(l: Lines, mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>, save: str) needs { NowCenter, std.os.Libc, std.sys.Clock, std.sys.Fs } {
     s.now_ns = std.sys.Clock.now()
-    s.core.wall_s = std.time.wall_ns().to_u64() / 1_000_000_000
+    s.core.wall_s = lanes.wall_s()
     if msg is .Pump { l.pump(mut s, mut cmds) } else { on(mut s, move msg, mut cmds) }
     let was = s.core.toast.clone()
     s.core.keep_likes(save)
@@ -181,9 +181,14 @@ priv fn Launch.lock(k: Launch, patient: bool) -> innertube.Lock {
     innertube.Lock { helper: k.unlocker.clone(), dir: k.player.clone(), patient }
 }
 
-priv fn note_visibility(l: Lines, mut was_seen: bool) needs { Glass } {
+priv fn note_visibility(mut s: State, l: Lines, mut was_seen: bool) needs { Glass, std.sys.Clock } {
     let seen = Glass.seen() != 0
-    if seen && !was_seen { let _ = l.lanes.orders.try_send(.Wake) }
+    if seen && !was_seen {
+        let _ = l.lanes.orders.try_send(.Wake)
+        s.core.wall_s = lanes.wall_s()
+        come_back(mut s)
+        l.pass(mut s)
+    }
     was_seen = seen
 }
 
@@ -223,7 +228,7 @@ priv fn window_loop(mut s: State, l: Lines, launch: Launch) -> u8 needs { ui.Win
     let dressed = false
     let was_seen = false
     while !s.core.quit {
-        note_visibility(l, mut was_seen)
+        note_visibility(mut s, l, mut was_seen)
         let more = r.next(
             mut s,
             { _s, mut sh =>

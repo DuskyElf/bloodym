@@ -1888,3 +1888,81 @@ test "the badge names the rate and the chosen tuning" {
         assert(s.stream_text() == "Opus 268 kbps · 48 kHz")
     }
 }
+
+test "shift and R start the radio of the card that has the focus" {
+    provide { std.sys.Host } {
+        let b = Bench.open()
+        defer b.close()
+        b.state.off = 420.0
+        b.redraw()
+        let card = first_card(b.state)
+        b.send(.Focus { id: card_at(2, 0) })
+        let big: u8 = 'R'
+        b.send(.Key { key: .Char { ch: big.to_u32() }, mods: ui.Mods { shift: true } })
+        assert b.state.core.station.seed == card.id
+    }
+}
+
+priv fn press_card(mut s: State, id: str) { on(mut s, .Press { spot: id.clone(), play: .Card(core.Card { id: id.clone() }) }, mut ui.Cmds.new<Msg>()) }
+
+priv fn radio_of(mut s: State, id: str) { tell_core(mut s, .StartRadio(.Card(core.Card { id: id.clone(), title: id.clone() }))) }
+
+priv fn songs_come(mut s: State, id: str) { hear(mut s, .MixLoaded { id: id.clone(), tracks: [core.Track { id: "$id-song" }] }) }
+
+priv fn radio_comes(mut s: State, id: str) { hear(mut s, .StationLoaded { seed: id.clone(), tracks: [core.Track { id: "$id-radio" }], next: "" }) }
+
+test "the radio pressed after a card wins though the songs of the card come first" {
+    let s = State {}
+    press_card(mut s, "X")
+    radio_of(mut s, "Y")
+    songs_come(mut s, "X")
+    assert s.core.now_id() == ""
+    radio_comes(mut s, "Y")
+    assert s.core.now_id() == "Y-radio"
+}
+
+test "the card pressed after a radio wins though the radio comes first" {
+    let s = State {}
+    radio_of(mut s, "Y")
+    press_card(mut s, "X")
+    radio_comes(mut s, "Y")
+    assert s.core.now_id() == ""
+    songs_come(mut s, "X")
+    assert s.core.now_id() == "X-song"
+}
+
+test "coming back to the window loads an old home again, and leaves other pages alone" {
+    let s = State {}
+    s.core.wall_s = 1000
+    hear(mut s, .HomeLoaded { mood: "", moods: [], shelves: [] })
+    s.core.wall_s += 3600
+    s.core.page = .Search
+    come_back(mut s)
+    assert s.errands.is_empty()
+    s.core.page = .Home
+    come_back(mut s)
+    assert s.errands.len() == 1 && s.errands[0] is .Core(.LoadHome { .. })
+}
+
+test "a picked song stays picked below newer likes, and no row is picked once it is gone" {
+    let s = State {}
+    hear(mut s, .AccountChanged(.In))
+    hear(mut s, .LikesLoaded { tracks: [core.Track { id: "a" }, core.Track { id: "b" }], start: true, done: true })
+    tell_core(mut s, .Go(.Liked))
+    move_by(mut s, 1)
+    move_by(mut s, 1)
+    hear(mut s, .LikesFresh { tracks: [core.Track { id: "new" }] })
+    assert s.picked && s.core.selected == 2
+    hear(mut s, .LikesLoaded { tracks: [core.Track { id: "a" }], start: true, done: true })
+    assert !s.picked
+    move_by(mut s, 1)
+    assert s.picked && s.core.selected == 0
+}
+
+test "a search from the results of another one leaves no row picked" {
+    let s = State {}
+    tell_core(mut s, .Go(.Search))
+    move_by(mut s, 1)
+    tell_core(mut s, .SubmitSearch("moon"))
+    assert !s.picked
+}

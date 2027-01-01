@@ -115,9 +115,18 @@ priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Call>) -> Vec<Call> {
     let picked: Vec<Call> = []
     for call in move waiting {
         picked = [old.clone() for old in picked if !call.replaces(old, mixes.account)]
-        if call is .Session(account) { mixes.seat(account) } else { picked.push(move call) }
+        if !mixes.settle(call) { picked.push(move call) }
     }
     picked
+}
+
+priv fn MixDesk.settle(mut d: MixDesk, call: Call) -> bool {
+    match call {
+        .Session(account) => d.seat(account)
+        .Core(.LoadHome { .. }) => d.forget()
+        _ => return false
+    }
+    true
 }
 
 priv fn run_fast(mut mixes: MixDesk, call: Call, mut later: Vec<Call>, l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {

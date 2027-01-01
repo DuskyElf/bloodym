@@ -6,7 +6,7 @@ pub const MENU_ROW: f32 = 42.0
 
 pub fn is_over(m: Msg) -> bool { m is .OpenPalette | .OpenChannels | .Pick(_) | .Escape || is_menu(m) }
 
-priv fn is_menu(m: Msg) -> bool { m is .Menu { .. } | .MenuKey | .LineMenu(_) | .NookMenu { .. } | .Carry(_) | .PutDown | .LetLine | .ShiftLine(_) }
+priv fn is_menu(m: Msg) -> bool { m is .Menu { .. } | .MenuKey | .LineMenu(_) | .NookMenu { .. } | .NookRadio(_) | .Carry(_) | .PutDown | .LetLine | .ShiftLine(_) }
 
 fn on_menu(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
@@ -40,6 +40,7 @@ priv fn on_line(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Carry(carry) => s.carry = .Some(carry)
         .PutDown => put_down(mut s)
+        .NookRadio(nook) => start_nook_radio(mut s, nook)
         .ShiftLine(carry) => {
             move_line(mut s, carry)
             cmds.focus(s.line_id(carry.to))
@@ -47,6 +48,8 @@ priv fn on_line(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         _ => s.carry = .None
     }
 }
+
+priv fn start_nook_radio(mut s: State, nook: Nook) { if s.nook_aim(nook) is .Some(aim) { tell_core(mut s, .StartRadio(aim.item.clone())) } }
 
 priv fn move_line(mut s: State, carry: Carry) { tell_core(mut s, .MoveLine { song: carry.song, from: carry.from, to: carry.to }) }
 

@@ -29,8 +29,25 @@ priv fn leave_list(mut s: State) {
 
 priv fn apply_core(mut s: State, move msg: core.Msg) {
     if !is_quiet_tick(s.core, msg) { s.stirs += 1 }
-    if s.core.radio_replaces(msg) { leave_list(mut s) }
+    make_way(mut s, msg)
+    let held = s.held_pick(msg)
     core.on(mut s.core, move msg)
+    if held is .Some(item) && !s.core.picks(item) { s.picked = false }
+    forward_asks(mut s)
+}
+
+priv fn make_way(mut s: State, msg: core.Msg) {
+    if s.core.radio_replaces(msg) { leave_list(mut s) }
+    if core.is_radio_msg(msg) || msg is .SkipAhead(_) { s.pending = "" }
+}
+
+priv fn State.held_pick(s: State, msg: core.Msg) -> Option<core.Item> {
+    if s.picked && core.brings_list(msg) { s.core.selected_item() } else { .None }
+}
+
+fn come_back(mut s: State) {
+    if s.core.page != .Home { return }
+    core.refresh_home(mut s.core)
     forward_asks(mut s)
 }
 
@@ -48,6 +65,7 @@ priv fn forward_asks(mut s: State) {
 
 priv fn open_results(mut s: State) {
     s.off = 0.0
+    s.picked = false
     s.unwind_found()
 }
 
@@ -120,9 +138,11 @@ priv fn show_card(mut s: State, move card: core.Card) {
 
 priv fn play_card(mut s: State, card: core.Card) {
     if s.pending == card.id { return }
-    if s.core.lib.mix.card.id == card.id && !s.core.lib.mix.tracks.is_empty() {
+    if s.core.has_mix(card.id) {
         return play_all(mut s, card.id, s.core.lib.mix.tracks.clone())
     }
+    core.drop_opening(mut s.core)
+    forward_asks(mut s)
     s.pending = card.id.clone()
     s.errands.push(.Mix { id: card.id.clone() })
 }
@@ -214,9 +234,9 @@ pub fn hear(mut s: State, move msg: core.Msg) {
         return play_loaded(mut s, wanted, songs)
     }
     feed_queue(mut s, msg)
-    let found = msg is .SearchFound { .. }
+    let replaced = msg is .SearchFound { .. } | .HomeLoaded { .. }
     tell_core(mut s, move msg)
-    if found { s.off = roll(s.off, 0.0, s.main_most()) }
+    if replaced { s.off = roll(s.off, 0.0, s.main_most()) }
 }
 
 priv fn ask(mut s: State, mut cmds: ui.Cmds<Msg>) {
@@ -398,6 +418,7 @@ priv fn on_palette(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 priv fn move_by(mut s: State, by: i64) {
     if s.core.page == .Home { return }
     let step = if s.picked { by } else { 0 }
+    if !s.picked { s.core.selected = 0 }
     s.picked = true
     tell_core(mut s, .MoveSelection(step))
     s.show_row(s.core.selected)

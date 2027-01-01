@@ -1,0 +1,37 @@
+namespace core
+
+pub fn brings_list(msg: Msg) -> bool { is_likes_msg(msg) || msg is .HomeLoaded { .. } | .MixLoaded { .. } }
+
+priv fn shifts_list(msg: Msg) -> bool { brings_list(msg) || msg is .ToggleLike(_) | .ToggleLikeNow | .ToggleLikeSelected }
+
+priv fn Item.same(item: Item, other: Item) -> bool {
+    match item {
+        .Song(idx) => other == .Song(idx)
+        .Card(card) => other is .Card(found) && found.id == card.id
+    }
+}
+
+pub fn State.picks(s: State, item: Item) -> bool { s.selected_item() is .Some(now) && now.same(item) }
+
+fn State.held_item(s: State, msg: Msg) -> Option<Item> { if shifts_list(msg) { s.selected_item() } else { .None } }
+
+priv fn State.page_items(s: State) -> Vec<Item> {
+    if s.page == .Home { s.home_items() } else { [Item.Song(idx) for idx in s.visible_tracks()] }
+}
+
+priv fn steps(a: u64, b: u64) -> u64 { std.num.max(a, b) - std.num.min(a, b) }
+
+priv fn nearest(items: Vec<Item>, item: Item, at: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..items.len() {
+        if !items[i].same(item) { continue }
+        if best is .Some(known) && steps(known, at) <= steps(i, at) { continue }
+        best = .Some(i)
+    }
+    best
+}
+
+fn hold_item(mut s: State, held: Option<Item>, at: u64) {
+    let .Some(item) = held else { return }
+    if nearest(s.page_items(), item, at) is .Some(found) { s.selected = found }
+}

@@ -39,6 +39,7 @@ pub enum Msg {
     MenuKey,
     LineMenu(u64),
     NookMenu { nook: Nook, id: ui.Id },
+    NookRadio(Nook),
     Carry(Carry),
     PutDown,
     LetLine,

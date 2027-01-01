@@ -139,3 +139,11 @@ test "the last page of a radio starts the music again when it comes late, and is
     answer(mut s, "RDAMVMa", ["a", "r1"], "")
     assert s.now_id() == "r1" && stations(s) == ["RDAMVMa/"] && similar_asks(s) == 1
 }
+
+test "a song of the queue that is pressed wins over a radio that was still to start" {
+    let s = hearing(["a", "b", "c"])
+    on(mut s, .StartRadio(.Card(Card { id: "UC1", title: "Kitehouse" })))
+    on(mut s, .SkipAhead(2))
+    answer(mut s, "UC1", ["r1", "r2"], "")
+    assert s.now_id() == "c" && s.toast.is_empty()
+}

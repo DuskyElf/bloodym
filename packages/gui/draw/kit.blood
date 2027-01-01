@@ -206,6 +206,7 @@ fn bind_nook(mut v: ui.View<Msg>, nook: Nook) {
     let id = v.scope_id()
     v.on_key(ch('o'), ui.Mods {}, .NookMenu { nook, id })
     v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .NookMenu { nook, id })
+    v.on_key(ch('R'), ui.Mods { shift: true }, .NookRadio(nook))
 }
 
 fn song_rolls(mut v: ui.View<Msg>, aim: Aim, send: f32 -> Msg) {

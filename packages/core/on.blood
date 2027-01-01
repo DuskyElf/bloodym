@@ -174,6 +174,7 @@ priv fn go_page(mut s: State, p: Page) {
     s.search_editing = false
     s.clamp_selection()
     if p == .Liked { refresh_likes(mut s) }
+    if p == .Home { refresh_home(mut s) }
 }
 
 pub fn Drawer.wants_words(d: Drawer) -> bool { d == .Lyrics || d == .Now }
@@ -679,7 +680,9 @@ pub fn on(mut s: State, move msg: Msg) {
         s.orders.push(.Stop)
         return
     }
+    let (held, at) = (s.held_item(msg), s.selected)
     route(mut s, move msg)
+    hold_item(mut s, held, at)
     prepare_ahead(mut s)
 }
 

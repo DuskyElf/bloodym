@@ -26,7 +26,7 @@ fn open_card(mut s: State, move card: Card) {
     s.page = .Mix
     s.selected = 0
     s.search_editing = false
-    if s.lib.mix.card.id == card.id && !s.lib.mix.tracks.is_empty() { return }
+    if s.has_mix(card.id) { return }
     s.lib.mix = Mix { card: move card, tracks: [], loading: true }
 }
 
@@ -42,6 +42,7 @@ fn play_list_at(mut s: State, move tracks: Vec<u32>, at: u64) {
 priv fn skip_ahead(mut s: State, count: u64) {
     let .Some(idx) = s.queue.skip_ahead(count) else { return }
     request_track_play(mut s, idx)
+    drop_opening(mut s)
     prefetch_upcoming(mut s)
 }
 
@@ -75,6 +76,7 @@ priv fn on_mix_loaded(mut s: State, id: str, move tracks: Vec<Track>) {
     for t in move tracks { ids.push(s.lib.intern(move t)) }
     s.lib.mix.tracks = move ids
     s.lib.mix.loading = false
+    s.lib.mix.stored_s = s.wall_s
     s.clamp_selection()
 }
 

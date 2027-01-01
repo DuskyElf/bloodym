@@ -27,6 +27,7 @@ pub fn is_home_msg(msg: Msg) -> bool { msg is .HomeLoaded { .. } | .HomeMore { .
 
 priv fn open_home(mut s: State, move moods: Vec<Mood>, move shelves: Vec<Feed>) {
     s.home_loading = false
+    s.home_s = s.wall_s
     if !moods.is_empty() { s.lib.moods = move moods }
     s.lib.shelves = []
     add_shelves(mut s, move shelves)
@@ -53,7 +54,7 @@ priv fn choose_mood(mut s: State, key: str) {
     load_home(mut s)
 }
 
-priv fn load_home(mut s: State) {
+fn load_home(mut s: State) {
     s.home_loading = true
     s.asks.push(.LoadHome { mood: s.mood.clone() })
 }

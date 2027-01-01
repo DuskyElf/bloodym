@@ -92,6 +92,7 @@ pub struct State {
     pub finding: bool = false
     pub search_failed: bool = false
     pub home_loading: bool = false
+    pub home_s: u64 = 0
     pub mood: str = ""
     pub palette: Option<Palette> = .None
     pub lyrics: LyricsResult = LyricsResult {}

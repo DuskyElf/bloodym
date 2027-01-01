@@ -888,3 +888,58 @@ test "importing a profile selects it, and an unreadable one changes nothing" {
     assert(bad.audio == AudioSettings {} && bad.orders.is_empty())
     assert bad.toast == "Could not parse AutoEQ filters"
 }
+
+priv fn load_cards(mut s: State, ids: [str]) {
+    let picks = [Pick.Card(Card { id: id.clone(), title: id.clone() }) for id in ids]
+    on(mut s, .HomeLoaded { mood: "", moods: [], shelves: [Feed { title: "S", picks }] })
+}
+
+priv fn home_asks(mut s: State) -> u64 {
+    let count = 0u64
+    for ask in std.mem.replace(mut s.asks, []) { if ask is .LoadHome { .. } { count += 1 } }
+    count
+}
+
+test "home is loaded again when it is opened after a while, and keeps its cards until the new ones come" {
+    let s = State { wall_s: 1000 }
+    load_cards(mut s, ["A"])
+    s.wall_s += 60
+    on(mut s, .Go(.Liked))
+    on(mut s, .Go(.Home))
+    assert home_asks(mut s) == 0
+    s.wall_s += 3600
+    on(mut s, .Go(.Liked))
+    on(mut s, .Go(.Home))
+    on(mut s, .Go(.Home))
+    assert home_asks(mut s) == 1 && s.home_items().len() == 1
+    load_cards(mut s, ["B"])
+    on(mut s, .Go(.Home))
+    assert home_asks(mut s) == 0
+}
+
+test "the songs of a card are asked for again once home has newer ones or they are old" {
+    let s = State { wall_s: 1000 }
+    load_cards(mut s, ["A"])
+    on(mut s, .OpenCard(Card { id: "A" }))
+    on(mut s, .MixLoaded { id: "A", tracks: sample_tracks() })
+    on(mut s, .OpenCard(Card { id: "A" }))
+    assert !s.lib.mix.loading
+    s.wall_s += 5
+    load_cards(mut s, ["A"])
+    on(mut s, .OpenCard(Card { id: "A" }))
+    assert s.lib.mix.loading && s.lib.mix.tracks.is_empty()
+    on(mut s, .MixLoaded { id: "A", tracks: sample_tracks() })
+    s.wall_s += 3600
+    on(mut s, .OpenCard(Card { id: "A" }))
+    assert s.lib.mix.loading
+}
+
+test "the picked card stays picked when home comes again in another order" {
+    let s = State {}
+    load_cards(mut s, ["A", "B", "C"])
+    s.selected = 1
+    load_cards(mut s, ["X", "Y", "B", "A"])
+    assert s.selected == 2
+    load_cards(mut s, ["X"])
+    assert s.selected == 0
+}
