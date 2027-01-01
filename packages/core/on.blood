@@ -174,6 +174,7 @@ priv fn go_page(mut s: State, p: Page) {
     s.search_editing = false
     s.clamp_selection()
     if p == .Liked { refresh_likes(mut s) }
+    if p == .Home { refresh_home(mut s) }
 }
 
 pub fn Drawer.wants_words(d: Drawer) -> bool { d == .Lyrics || d == .Now }
@@ -280,8 +281,10 @@ priv fn step_queue(mut s: State, manual: bool, forward: bool) {
     }
 }
 
+fn State.restarts_song(s: State) -> bool { s.play.pos_ms > 3000 }
+
 priv fn step_prev(mut s: State) {
-    if s.play.pos_ms > 3000 {
+    if s.restarts_song() {
         s.play.pos_ms = 0
         s.orders.push(.SeekMs(0))
         return
@@ -346,7 +349,7 @@ priv fn on_queue_ctl(mut s: State, move msg: Msg) {
 priv fn cycle_repeat(mut s: State) {
     s.queue.cycle_repeat()
     tune(mut s)
-    if s.play.track is .Some(_) && s.runs_out() && s.station.seed.is_empty() { s.asks.push(.FetchNext { video_id: s.now_id(), radio: true }) }
+    ask_similar(mut s)
 }
 
 priv fn play_at_page_index(mut s: State, idx: u64) {
@@ -679,7 +682,10 @@ pub fn on(mut s: State, move msg: Msg) {
         s.orders.push(.Stop)
         return
     }
+    if s.picks_song(msg) { drop_opening(mut s) }
+    let (held, at) = (s.held_item(msg), s.selected)
     route(mut s, move msg)
+    hold_item(mut s, held, at)
     prepare_ahead(mut s)
 }
 

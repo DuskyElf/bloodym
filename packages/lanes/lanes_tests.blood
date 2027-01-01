@@ -87,6 +87,25 @@ test "a changed search and home are named, a playlist cut short is told and aske
     }
 }
 
+priv fn load_home(l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
+    l.take(.Core(.LoadHome { mood: "" }))
+    if l.library.try_recv().ok() is .Some(call) { step_library(mut Shelfman {}, call, l) }
+}
+
+test "the playlists that were opened are forgotten only when a new home has come" {
+    provide { std.sys.Host, Unseen, http.Client.Stub(.empty()) } {
+        let l = Lanes.open()
+        defer l.release()
+        answer("home", "renamed_sections")
+        load_home(l)
+        assert l.fast.len() == 0
+        let raw = std.sys.Fs.read("fixtures/home.json")?
+        http.ClientStubCtrl.set_default_reply(.Some(.Ok { status: 200, body: raw }))
+        load_home(l)
+        assert l.fast.len() == 1
+    }
+}
+
 priv layer PathOfFilter: http.Client needs { http.Client } {
     fn open(req: http.ClientRequest) -> http.OpenedResponse fails { http.ClientError } {
         let sorted = req.clone()

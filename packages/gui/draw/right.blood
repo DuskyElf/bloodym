@@ -75,6 +75,7 @@ priv fn bind_line_keys(mut v: ui.View<Msg>, idx: u32, i: u64, lines: u64) {
     let alt = ui.Mods { opt: true }
     if i > 0 { v.on_key(.Up, alt, .ShiftLine(Carry { song: idx, from: i, to: i - 1 })) }
     if i + 1 < lines { v.on_key(.Down, alt, .ShiftLine(Carry { song: idx, from: i, to: i + 1 })) }
+    v.on_key(ch('R'), ui.Mods { shift: true }, .Core(.StartRadio(.Song(idx))))
     v.on_key(.Delete, ui.Mods {}, .Core(.DropLine { song: idx, at: i }))
     v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .LineMenu(i))
 }

@@ -1,0 +1,14 @@
+namespace core
+
+priv const FRESH_S: u64 = 15 * 60
+
+pub fn is_fresh(stored_s: u64, now_s: u64) -> bool { now_s >= stored_s && now_s - stored_s < FRESH_S }
+
+priv fn State.home_is_old(s: State) -> bool { s.home_s > 0 && !s.home_loading && !is_fresh(s.home_s, s.wall_s) }
+
+pub fn refresh_home(mut s: State) { if s.home_is_old() { load_home(mut s) } }
+
+pub fn State.has_mix(s: State, id: str) -> bool {
+    let mix = s.lib.mix
+    mix.card.id == id && !mix.tracks.is_empty() && mix.stored_s >= s.home_s && is_fresh(mix.stored_s, s.wall_s)
+}

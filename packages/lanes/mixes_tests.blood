@@ -74,3 +74,18 @@ test "a page that does not arrive is asked for once more before the playlist is 
         assert songs_in(desk.open("A")[0]) == ["a1"]
     }
 }
+
+test "a playlist is fetched again once home was loaded again or its songs are old" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(.empty()) } {
+        let desk = MixDesk {}
+        replies(page_of(["old"], ""))
+        let _ = desk.open("A")
+        replies(page_of(["new"], ""))
+        assert songs_in(desk.open("A")[0]) == ["old"]
+        assert pick_fast(mut desk, [.Forget]).is_empty()
+        assert songs_in(desk.open("A")[0]) == ["new"]
+        replies(page_of(["newer"], ""))
+        std.sys.Clock.Test.advance(std.time.seconds(3600))
+        assert songs_in(desk.open("A")[0]) == ["newer"]
+    }
+}

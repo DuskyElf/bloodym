@@ -72,7 +72,7 @@ priv fn prepare(mut s: core.State) {
 }
 
 priv fn handle_msg(mut s: core.State, move msg: core.Msg, l: lanes.Lanes, save: str) -> tui.Action needs { std.sys.Clock, std.sys.Fs } {
-    s.wall_s = std.time.wall_ns().to_u64() / 1_000_000_000
+    s.wall_s = lanes.wall_s()
     heed(mut s, move msg, l)
     s.keep_likes(save)
     if s.quit { .Quit } else { .Redraw }
