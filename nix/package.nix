@@ -6,7 +6,7 @@
   src,
 }: let
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
-  version = "1.1.0";
+  version = "1.2.2";
 
   ffmpeg = pkgs.callPackage ./ffmpeg.nix {};
   deps = pkgs.callPackage ./deps.nix {
@@ -55,12 +55,17 @@
     "packages/audio/audio_tests.blood"
     "packages/core/ahead_tests.blood"
     "packages/core/audio_error_tests.blood"
+    "packages/core/company_tests.blood"
     "packages/core/core_tests.blood"
+    "packages/core/line_tests.blood"
+    "packages/core/station_tests.blood"
     "packages/innertube/innertube_tests.blood"
     "packages/innertube/premium_tests.blood"
     "packages/innertube/shape_tests.blood"
+    "packages/innertube/station_tests.blood"
     "packages/innertube/stream_queue_tests.blood"
     "packages/lanes/lanes_tests.blood"
+    "packages/lanes/mixes_tests.blood"
   ];
 
   guiTests = [

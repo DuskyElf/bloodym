@@ -70,14 +70,25 @@
           (lib.getLib pkgs.wayland)
         ]
         ++ [pkgs.libpulseaudio];
+      cjkFonts = pkgs.noto-fonts-cjk-sans;
+      fontconfigFile = pkgs.writeText "fonts.conf" ''
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+        <fontconfig>
+          <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+          <dir>${cjkFonts}/share/fonts/opentype/noto-cjk</dir>
+        </fontconfig>
+      '';
     in {
       default = pkgs.mkShell {
-        packages = [blood pythonTools pkgs.pkg-config pkgs.clang];
+        packages = [blood pythonTools pkgs.pkg-config pkgs.clang]
+          ++ lib.optionals isLinux [cjkFonts];
         buildInputs = [ffmpeg] ++ lib.optionals isLinux uiInputs;
         shellHook = ''
           export NIX_CFLAGS_COMPILE="''${NIX_CFLAGS_COMPILE:-} -isystem ${blood.clang}/include -DUI_LINUX_HAS_SHELL=1 -DUI_LINUX_HAS_TEXT=1 -DUI_LINUX_HAS_WGPU=1"
           export INCLUDE="${blood.clang}/include"
           export LEAN_CODE_IN_CONTAINER=1
+          ${lib.optionalString isLinux "export FONTCONFIG_FILE=\"${fontconfigFile}\""}
           pkgcache="''${XDG_CACHE_HOME:-$HOME/.cache}/blood/v1/pkgs"
           mkdir -p "$pkgcache"
           cp -rn --no-preserve=mode ${deps}/. "$pkgcache/" 2>/dev/null || true

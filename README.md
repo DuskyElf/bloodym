@@ -150,7 +150,7 @@ nix run github:gusquadri/bloodym#bloodym-gui -- --demo fixtures
 nix profile install github:gusquadri/bloodym
 ```
 
-The desktop app needs a Vulkan driver and Noto Sans CJK fonts for Japanese, Korean and Chinese text. On NixOS, `hardware.graphics.enable = true` provides the loader and Mesa drivers, and `fonts.noto-cjk` provides the CJK fonts. The package omits `bloodym-update`, so the update button stays hidden and Nix manages updates.
+The desktop app needs a Vulkan driver and Noto Sans CJK fonts for Japanese, Korean and Chinese text. On NixOS, `hardware.graphics.enable = true` provides the loader and Mesa drivers; add `fonts.packages = [ pkgs.noto-fonts-cjk-sans ];` for the CJK fonts. The package omits `bloodym-update`, so the update button stays hidden and Nix manages updates.
 
 For development, `nix develop` provides the pinned Blood compiler, FFmpeg, the UI libraries, `pkg-config` and Python with `lizard`. It seeds the fetched packages and sets `LEAN_CODE_IN_CONTAINER=1`, so `scripts/quality` runs in the shell instead of starting the dev container. On a NixOS host the Linux sign-in helpers need a desktop session with a keyring.
 
