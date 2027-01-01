@@ -123,7 +123,7 @@ priv fn pick_fast(mut mixes: MixDesk, move waiting: Vec<Call>) -> Vec<Call> {
 priv fn MixDesk.settle(mut d: MixDesk, call: Call) -> bool {
     match call {
         .Session(account) => d.seat(account)
-        .Core(.LoadHome { .. }) => d.forget()
+        .Forget => d.forget()
         _ => return false
     }
     true
@@ -239,7 +239,14 @@ priv fn account_of(call: Call) -> Option<core.Msg> {
 
 priv fn step_library(mut man: Shelfman, call: Call, l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {
     if account_of(call) is .Some(news) { tell(l.inbox, news.clone()) }
-    tell_all(man.take(call, l.lyric_ids), l.inbox)
+    let news = man.take(call, l.lyric_ids)
+    if brings_home(news) { let _ = l.fast.try_send(.Forget) }
+    tell_all(news, l.inbox)
+}
+
+priv fn brings_home(news: Vec<core.Msg>) -> bool {
+    for msg in news { if msg is .HomeLoaded { .. } { return true } }
+    false
 }
 
 pub fn library_worker(dir: str, l: Lanes) needs { http.Client, std.sys.Clock, std.sys.Fs, Front } {

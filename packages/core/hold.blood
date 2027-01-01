@@ -1,8 +1,17 @@
 namespace core
 
-pub fn brings_list(msg: Msg) -> bool { is_likes_msg(msg) || msg is .HomeLoaded { .. } | .MixLoaded { .. } }
+priv fn shifts_likes(msg: Msg) -> bool {
+    is_likes_msg(msg) || msg is .ToggleLike(_) | .ToggleLikeNow | .ToggleLikeSelected | .SwitchChannel(_) | .ChannelsFound(_)
+}
 
-priv fn shifts_list(msg: Msg) -> bool { brings_list(msg) || msg is .ToggleLike(_) | .ToggleLikeNow | .ToggleLikeSelected }
+priv fn State.shifts_list(s: State, msg: Msg) -> bool {
+    match s.page {
+        .Home => msg is .HomeLoaded { .. }
+        .Mix => msg is .MixLoaded { .. }
+        .Liked => shifts_likes(msg)
+        _ => false
+    }
+}
 
 priv fn Item.same(item: Item, other: Item) -> bool {
     match item {
@@ -13,7 +22,7 @@ priv fn Item.same(item: Item, other: Item) -> bool {
 
 pub fn State.picks(s: State, item: Item) -> bool { s.selected_item() is .Some(now) && now.same(item) }
 
-fn State.held_item(s: State, msg: Msg) -> Option<Item> { if shifts_list(msg) { s.selected_item() } else { .None } }
+pub fn State.held_item(s: State, msg: Msg) -> Option<Item> { if s.shifts_list(msg) { s.selected_item() } else { .None } }
 
 priv fn State.page_items(s: State) -> Vec<Item> {
     if s.page == .Home { s.home_items() } else { [Item.Song(idx) for idx in s.visible_tracks()] }

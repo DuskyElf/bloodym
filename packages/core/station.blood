@@ -18,32 +18,41 @@ pub fn station_song(seed: str) -> str {
     if seed.starts_with(SONG_MARK) { seed[SONG_MARK.len()..seed.len()].clone() } else { "" }
 }
 
-pub fn is_radio_msg(msg: Msg) -> bool { msg is .StartRadio(_) | .RadioSelected | .RadioNow }
+priv fn is_radio_msg(msg: Msg) -> bool { msg is .StartRadio(_) | .RadioSelected | .RadioNow }
 
 fn is_station_msg(msg: Msg) -> bool { is_radio_msg(msg) || msg is .StationLoaded { .. } | .StationFailed { .. } }
 
 pub fn State.radio_replaces(s: State, msg: Msg) -> bool {
     if msg is .StationLoaded { seed, tracks, .. } { return s.station.opening && s.awaits(seed) && !tracks.is_empty() }
-    if msg is .StartRadio(item) { return item is .Song(_) }
-    is_radio_msg(msg) && s.radio_item(msg) is .Some(.Song(_))
+    s.radio_item(msg) is .Some(.Song(_))
+}
+
+pub fn State.picks_song(s: State, msg: Msg) -> bool {
+    match msg {
+        .Next | .SkipAhead(_) => s.queue.has_next()
+        .Prev => !s.restarts_song() && s.queue.current() is .Some(_)
+        _ => false
+    }
 }
 
 fn on_station(mut s: State, move msg: Msg) {
     match move msg {
         .StationLoaded { seed, tracks, next } => on_songs(mut s, seed, move tracks, move next)
         .StationFailed { seed, detail } => on_silence(mut s, seed, move detail)
-        .StartRadio(item) => start_radio(mut s, move item)
         other => if s.radio_item(other) is .Some(item) { start_radio(mut s, item) }
     }
 }
 
-priv fn State.radio_item(s: State, msg: Msg) -> Option<Item> {
+pub fn State.radio_item(s: State, msg: Msg) -> Option<Item> {
+    if !is_radio_msg(msg) { return .None }
+    if msg is .StartRadio(item) { return .Some(item.clone()) }
     if msg is .RadioSelected { return s.aimed_item() }
     let .Some(idx) = s.play.track else { return .None }
     .Some(.Song(idx))
 }
 
 fn leave_queue(mut s: State) {
+    drop_opening(mut s)
     s.queue_from = ""
     s.station = Station {}
 }
@@ -87,14 +96,18 @@ fn give_up_station(mut s: State) { if s.has_station() && !s.station.asked { end_
 
 priv fn end_station(mut s: State) {
     s.station = Station {}
-    if s.resumes() { return }
-    if s.play.track is .Some(idx) && s.runs_out() { s.asks.push(.FetchNext { video_id: s.lib.tracks[idx.to_u64()].id.clone(), radio: true }) }
+    if !s.resumes() { ask_similar(mut s) }
+}
+
+pub fn ask_similar(mut s: State) {
+    if s.play.track is .None || !s.runs_out() || !s.station.seed.is_empty() { return }
+    s.asks.push(.FetchNext { video_id: s.now_id(), radio: true })
 }
 
 pub fn drop_opening(mut s: State) {
     if !s.station.opening { return }
     s.toast = ""
-    end_station(mut s)
+    s.station = Station {}
 }
 
 fn tune(mut s: State) { if s.has_station() && s.runs_out() && !s.station.asked { ask_station(mut s) } }
@@ -118,7 +131,6 @@ priv fn play_station(mut s: State, ids: Vec<u32>, next: str) {
     s.queue.start([ids[0]], 0)
     s.queue.append_radio(ids)
     if !next.is_empty() { s.station = Station { seed, next: next.clone() } }
-    s.toast = ""
     request_track_play(mut s, ids[0])
     prefetch_upcoming(mut s)
 }

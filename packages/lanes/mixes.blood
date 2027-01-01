@@ -82,19 +82,23 @@ priv fn MixDesk.extend(mut d: MixDesk, id: str, page: innertube.SongPage) -> Vec
     news
 }
 
-priv fn MixDesk.fresh_page(d: MixDesk, id: str) -> Option<innertube.SongPage> needs { std.sys.Clock } {
-    let .Some(kept) = d.cached.get_view(id) else { return .None }
-    if core.is_fresh(kept.stored_s, wall_s()) { .Some(kept.page.clone()) } else { .None }
+priv fn MixDesk.recall(mut d: MixDesk, id: str) -> Vec<core.Msg> needs { std.sys.Clock } {
+    let .Some(kept) = d.cached.get_view(id) else { return [] }
+    if !core.is_fresh(kept.stored_s, wall_s()) {
+        let _ = d.cached.shift_remove(id)
+        return []
+    }
+    let (next, tracks) = (kept.page.next.clone(), kept.page.tracks.clone())
+    d.owe(id, next, false)
+    [.MixLoaded { id: id.clone(), tracks }]
 }
 
 pub fn MixDesk.open(mut d: MixDesk, id: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.sys.Fs } {
     d.owe(id, "", false)
     let kept = mix_from_fixture(d.dir)
     if !kept.is_empty() { return [.MixLoaded { id: id.clone(), tracks: kept }] }
-    if d.fresh_page(id) is .Some(hit) {
-        d.owe(id, hit.next, false)
-        return [.MixLoaded { id: id.clone(), tracks: hit.tracks.clone() }]
-    }
+    let known = d.recall(id)
+    if !known.is_empty() { return known }
     match try innertube.fetch_mix(d.account, id) {
         .Ok(page) => d.show(id, page.clone())
         .Err(e) => [.MixLoaded { id: id.clone(), tracks: [] }, .NetworkError { detail: e.explain("This playlist would not open. Check your connection") }]

@@ -157,7 +157,7 @@ In the desktop app, `⌘` on a Mac is `Ctrl` on Linux:
 | `Q` / `L` | Queue / lyrics drawer |
 | Right click, `O` or `Shift F10` | Options for a song: start a radio, play it next, add it to the queue. An artist, album or playlist offers its radio. The keys take the row picked with the arrows or the card focused with `Tab` |
 | `Page Up` / `Page Down` | Scroll the page |
-| `Shift R` | Start a radio from the picked song or card, or from the song that plays |
+| `Shift R` | Start a radio from the focused card or song of the queue, from the picked row, or from the song that plays |
 | `Alt ↑` / `Alt ↓` / `Delete` | Move or remove the focused song of the queue, which can also be dragged |
 
 `Space`, `N`, `P`, `S`, `R`, `M`, `F` and `B` work as in the terminal, `A` and `Shift A` on the row picked with the arrows:

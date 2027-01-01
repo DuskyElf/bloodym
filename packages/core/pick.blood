@@ -42,7 +42,6 @@ fn play_list_at(mut s: State, move tracks: Vec<u32>, at: u64) {
 priv fn skip_ahead(mut s: State, count: u64) {
     let .Some(idx) = s.queue.skip_ahead(count) else { return }
     request_track_play(mut s, idx)
-    drop_opening(mut s)
     prefetch_upcoming(mut s)
 }
 

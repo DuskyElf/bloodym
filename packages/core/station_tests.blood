@@ -144,6 +144,24 @@ test "a song of the queue that is pressed wins over a radio that was still to st
     let s = hearing(["a", "b", "c"])
     on(mut s, .StartRadio(.Card(Card { id: "UC1", title: "Kitehouse" })))
     on(mut s, .SkipAhead(2))
+    assert similar_asks(s) == 1 && [ask.clone() for ask in s.asks if ask is .FetchNext { .. }].len() == 1
     answer(mut s, "UC1", ["r1", "r2"], "")
     assert s.now_id() == "c" && s.toast.is_empty()
+}
+
+priv fn song_after(move msg: Msg, pos_ms: u64) -> str {
+    let s = hearing(["a", "b", "c"])
+    on(mut s, .StartRadio(.Card(Card { id: "UC1", title: "Kitehouse" })))
+    s.play.pos_ms = pos_ms
+    on(mut s, move msg)
+    answer(mut s, "UC1", ["r1", "r2"], "")
+    assert s.toast.is_empty()
+    s.now_id()
+}
+
+test "a step to another song wins over a radio that was still to start, the end of a song and a restart do not" {
+    assert song_after(.Next, 9_000) == "b" && song_after(.Prev, 1_000) == "a" && song_after(.PlayTrack(2), 9_000) == "c"
+    let take = hearing(["a", "b", "c"]).play.take
+    assert song_after(.AudioTick { take, status: .Ended, pos_ms: 90_000, dur_ms: 90_000 }, 89_000) == "r1"
+    assert song_after(.Prev, 9_000) == "r1"
 }

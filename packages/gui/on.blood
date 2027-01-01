@@ -30,7 +30,7 @@ priv fn leave_list(mut s: State) {
 priv fn apply_core(mut s: State, move msg: core.Msg) {
     if !is_quiet_tick(s.core, msg) { s.stirs += 1 }
     make_way(mut s, msg)
-    let held = s.held_pick(msg)
+    let held: Option<core.Item> = if s.picked { s.core.held_item(msg) } else { .None }
     core.on(mut s.core, move msg)
     if held is .Some(item) && !s.core.picks(item) { s.picked = false }
     forward_asks(mut s)
@@ -38,11 +38,7 @@ priv fn apply_core(mut s: State, move msg: core.Msg) {
 
 priv fn make_way(mut s: State, msg: core.Msg) {
     if s.core.radio_replaces(msg) { leave_list(mut s) }
-    if core.is_radio_msg(msg) || msg is .SkipAhead(_) { s.pending = "" }
-}
-
-priv fn State.held_pick(s: State, msg: core.Msg) -> Option<core.Item> {
-    if s.picked && core.brings_list(msg) { s.core.selected_item() } else { .None }
+    if s.core.radio_item(msg) is .Some(_) || s.core.picks_song(msg) { s.pending = "" }
 }
 
 fn come_back(mut s: State) {
@@ -91,7 +87,10 @@ priv fn uncover(mut s: State) {
 }
 
 priv fn set_stage(mut s: State) {
-    if s.staged() { return s.core.drawer = s.under }
+    if s.staged() {
+        s.core.drawer = s.under
+        return come_back(mut s)
+    }
     if s.core.play.track is .None { return }
     s.under = s.core.drawer
     s.right_off = 0.0
@@ -142,16 +141,21 @@ priv fn play_card(mut s: State, card: core.Card) {
         return play_all(mut s, card.id, s.core.lib.mix.tracks.clone())
     }
     core.drop_opening(mut s.core)
-    forward_asks(mut s)
     s.pending = card.id.clone()
     s.errands.push(.Mix { id: card.id.clone() })
 }
 
 priv fn play_loaded(mut s: State, id: str, move tracks: Vec<core.Track>) {
     s.pending = ""
-    if tracks.is_empty() { s.core.toast = "There are no songs to play in here" }
+    if tracks.is_empty() { return miss_card(mut s) }
     let ids = [s.core.lib.intern(t.clone()) for t in tracks]
     play_all(mut s, id, ids)
+}
+
+priv fn miss_card(mut s: State) {
+    s.core.toast = "There are no songs to play in here"
+    core.ask_similar(mut s.core)
+    forward_asks(mut s)
 }
 
 priv fn press(mut s: State, spot: str, play: Play) {
@@ -201,7 +205,7 @@ priv fn queue_more(mut s: State, tracks: Vec<core.Track>) {
     core.prepare_ahead(mut s.core)
 }
 
-priv fn rewind(mut s: State, msg: core.Msg) { if msg is .HomeLoaded { .. } && !s.core.is_late(msg) { s.unwind() } }
+priv fn rewind(mut s: State, msg: core.Msg) { if msg is .HomeLoaded { .. } && !s.core.is_late(msg) { s.unwind_home() } }
 
 priv fn door_news(door: Door, account: core.Account) -> str {
     match door {
@@ -211,7 +215,8 @@ priv fn door_news(door: Door, account: core.Account) -> str {
     }
 }
 
-priv fn drop_ask(mut s: State) {
+priv fn drop_wishes(mut s: State) {
+    s.pending = ""
     s.ask_rev += 1
     if s.core.page == .Search { open_results(mut s) }
 }
@@ -219,7 +224,7 @@ priv fn drop_ask(mut s: State) {
 priv fn pass_door(mut s: State, msg: core.Msg) {
     let .AccountChanged(account) = msg else { return }
     s.leaving = false
-    if s.core.changes_seat(account) { drop_ask(mut s) }
+    if s.core.changes_seat(account) { drop_wishes(mut s) }
     let news = door_news(s.door, account)
     s.door = .Idle
     if !news.is_empty() { s.core.toast = news }
@@ -292,7 +297,7 @@ priv fn on_scroll(mut s: State, move msg: Msg) {
         .Scroll(by) => s.off = roll(s.off, by, s.main_most())
         .SideScroll(by) => s.side_off = roll(s.side_off, by, s.side_most())
         .RightScroll(by) => roll_right(mut s, by)
-        .Resized { w, h, scale } => resize(mut s, w, h, scale)
+        .Resized { w, h, scale, focused } => fit_window(mut s, w, h, scale, focused)
         other => on_slip(mut s, other)
     }
 }
@@ -304,12 +309,15 @@ priv fn roll_right(mut s: State, by: f32) {
     s.right_off = roll(s.right_off, by, s.right_most())
 }
 
-priv fn resize(mut s: State, w: f32, h: f32, scale: f32) {
+priv fn fit_window(mut s: State, w: f32, h: f32, scale: f32, focused: bool) {
+    let was = s.focused
     s.w = w
     s.h = h
     s.scale = scale
+    s.focused = focused
     s.off = roll(s.off, 0.0, s.main_most())
     s.side_off = roll(s.side_off, 0.0, s.side_most())
+    if focused && !was { come_back(mut s) }
 }
 
 priv fn on_vein(mut s: State, move msg: Msg) {
@@ -416,7 +424,7 @@ priv fn on_palette(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 }
 
 priv fn move_by(mut s: State, by: i64) {
-    if s.core.page == .Home { return }
+    if s.rows().is_empty() { return }
     let step = if s.picked { by } else { 0 }
     if !s.picked { s.core.selected = 0 }
     s.picked = true

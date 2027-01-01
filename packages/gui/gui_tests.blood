@@ -940,7 +940,7 @@ test "the play button of a card shows exactly while the pointer is on it, also a
             assert(b.play_buttons_are_right(x, y))
         }
         b.state.off = b.state.main_most()
-        b.state.unwind()
+        b.state.unwind_home()
         b.send(.Move { x: 0.0, y: 0.0 })
         let (x, y) = b.middle(card_at(2, 1).child("art"))
         b.pass(.Move { x, y })
@@ -1207,7 +1207,7 @@ test "a page rolled to its end stays within it when no shelves come and when the
     assert(s.off == 0.0)
 }
 
-test "a new search opens its shelves from their start and leaves those of the home page" {
+test "a new search or a new home opens its own shelves from their start and leaves the others" {
     let s = State { w: 1280.0, h: 820.0 }
     s.turn("0", 1.0)
     ask_for(mut s, "moon")
@@ -1216,6 +1216,9 @@ test "a new search opens its shelves from their start and leaves those of the ho
     ask_for(mut s, "rain")
     hear(mut s, .SearchFound { query: "rain", shelves: both_feeds(), fault: "" })
     assert(s.slid_to("find0") == 0.0 && s.slid_to("0") == 1.0)
+    s.turn("find0", 3.0)
+    hear(mut s, .HomeLoaded { mood: "", moods: [], shelves: [] })
+    assert(s.slid_to("find0") == 3.0 && s.slid_to("0") == 0.0)
 }
 
 test "asking again while a search runs keeps its shelves and asks nothing twice" {
@@ -1900,6 +1903,12 @@ test "shift and R start the radio of the card that has the focus" {
         let big: u8 = 'R'
         b.send(.Key { key: .Char { ch: big.to_u32() }, mods: ui.Mods { shift: true } })
         assert b.state.core.station.seed == card.id
+        b.state.core.drawer = .Queue
+        b.redraw()
+        let song = b.state.core.lib.tracks[b.state.lines_shown()[1].to_u64()].id.clone()
+        b.send(.Focus { id: panel_line(1) })
+        b.send(.Key { key: .Char { ch: big.to_u32() }, mods: ui.Mods { shift: true } })
+        assert b.state.core.station.seed == core.song_station(song)
     }
 }
 
@@ -1931,6 +1940,44 @@ test "the card pressed after a radio wins though the radio comes first" {
     assert s.core.now_id() == "X-song"
 }
 
+priv fn plays(ids: [str]) -> State {
+    let s = State {}
+    let tracks = [s.core.lib.intern(core.Track { id: id.clone() }) for id in ids]
+    tell_core(mut s, .PlayListAt { tracks, at: 0 })
+    s.errands = []
+    s
+}
+
+test "a card that waits for its songs gives way to a step or another account, not to a radio of nothing" {
+    let s = plays(["a", "b"])
+    press_card(mut s, "X")
+    tell_core(mut s, .Next)
+    songs_come(mut s, "X")
+    assert s.core.now_id() == "b"
+    press_card(mut s, "X")
+    hear(mut s, .AccountChanged(.In))
+    songs_come(mut s, "X")
+    assert s.core.now_id() == "b"
+    let idle = State {}
+    press_card(mut idle, "X")
+    tell_core(mut idle, .RadioNow)
+    songs_come(mut idle, "X")
+    assert idle.core.now_id() == "X-song"
+}
+
+priv fn similar_asks(s: State) -> u64 {
+    [e.clone() for e in s.errands if e is .Core(.FetchNext { radio, .. }) && radio].len()
+}
+
+test "similar songs are asked for only once the card pressed after a radio turns out to be empty" {
+    let s = plays(["a"])
+    radio_of(mut s, "Y")
+    press_card(mut s, "X")
+    assert similar_asks(s) == 0
+    hear(mut s, .MixLoaded { id: "X", tracks: [] })
+    assert similar_asks(s) == 1 && s.core.toast.contains("no songs")
+}
+
 test "coming back to the window loads an old home again, and leaves other pages alone" {
     let s = State {}
     s.core.wall_s = 1000
@@ -1942,6 +1989,24 @@ test "coming back to the window loads an old home again, and leaves other pages 
     s.core.page = .Home
     come_back(mut s)
     assert s.errands.len() == 1 && s.errands[0] is .Core(.LoadHome { .. })
+}
+
+priv fn home_asks_after(focused: bool, move msg: Msg) -> u64 {
+    let s = plays(["a"])
+    s.focused = focused
+    s.core.wall_s = 1000
+    hear(mut s, .HomeLoaded { mood: "", moods: [], shelves: [] })
+    on(mut s, .Stage, mut ui.Cmds.new<Msg>())
+    s.core.wall_s += 3600
+    on(mut s, move msg, mut ui.Cmds.new<Msg>())
+    [e.clone() for e in s.errands if e is .Core(.LoadHome { .. })].len()
+}
+
+test "an old home loads again when the window gets the focus or the Now Playing page closes" {
+    assert home_asks_after(false, .Resized { w: 900.0, h: 700.0, scale: 1.0, focused: true }) == 1
+    assert home_asks_after(true, .Resized { w: 900.0, h: 700.0, scale: 1.0, focused: true }) == 0
+    assert home_asks_after(false, .Resized { w: 900.0, h: 700.0, scale: 1.0, focused: false }) == 0
+    assert home_asks_after(true, .Stage) == 1 && home_asks_after(true, .Escape) == 1
 }
 
 test "a picked song stays picked below newer likes, and no row is picked once it is gone" {
@@ -1957,12 +2022,24 @@ test "a picked song stays picked below newer likes, and no row is picked once it
     assert !s.picked
     move_by(mut s, 1)
     assert s.picked && s.core.selected == 0
+    hear(mut s, .LikesLoaded { tracks: [core.Track { id: "a" }, core.Track { id: "b" }], start: true, done: true })
+    tell_core(mut s, .ToggleLikeSelected)
+    assert !s.picked && s.core.lib.liked.len() == 1
+    move_by(mut s, 1)
+    assert s.picked
+    tell_core(mut s, .SwitchChannel(core.Channel { page_id: "77" }))
+    assert !s.picked
 }
 
 test "a search from the results of another one leaves no row picked" {
     let s = State {}
     tell_core(mut s, .Go(.Search))
     move_by(mut s, 1)
+    assert !s.picked
+    tell_core(mut s, .SearchInput("sun"))
+    hear(mut s, .SearchLoaded { query: "sun", tracks: [core.Track { id: "a" }] })
+    move_by(mut s, 1)
+    assert s.picked
     tell_core(mut s, .SubmitSearch("moon"))
     assert !s.picked
 }

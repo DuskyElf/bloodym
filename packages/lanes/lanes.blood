@@ -5,6 +5,7 @@ pub enum Call {
     Core(core.Ask),
     Mix { id: str },
     Session(innertube.Account),
+    Forget,
 }
 
 pub struct Lanes {
@@ -52,7 +53,6 @@ pub fn Lanes.take(l: Lanes, move call: Call) {
     if call is .Core(ask) && l.streams.takes(ask) { return }
     if call is .Core(.FetchLyrics { .. }) { let _ = l.words.try_send(move call); return }
     if call is .Core(.Search { .. }) | .Core(.KeepMix { .. }) | .Mix { .. } { let _ = l.fast.try_send(move call); return }
-    if call is .Core(.LoadHome { .. }) { let _ = l.fast.try_send(call.clone()) }
     let _ = l.library.try_send(move call)
 }
 
