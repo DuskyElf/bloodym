@@ -7,7 +7,7 @@ priv linear struct Bench {
 }
 
 priv fn Bench.open() -> Bench needs { std.sys.Fs } {
-    let b = Bench { look: Covers.new(1.0), scene: ui.Scene.open<Msg>(1024, 1280.0, 820.0), state: demo_state("fixtures") }
+    let b = Bench { look: Covers.new(1.0), scene: ui.Scene.open<Msg>(256, 1280.0, 820.0), state: demo_state("fixtures") }
     settle_scene(mut b.scene, b.state, b.look)
     b
 }
@@ -319,8 +319,31 @@ test "covers are asked for once, stand in for each other and are let go when the
     assert(!look.get("https://x/3", .Small).is_none())
     look.drawn()
     look.drawn()
-    assert(look.trim().len() == 24)
-    assert(look.held(.Big) == 16)
+    assert(look.trim().len() == 28)
+    assert(look.held(.Big) == 12)
+}
+
+test "covers trim even when touched on later frames, signs stay capped, and hidden eviction keeps tints" {
+    let look = Covers.new(1.0)
+    defer look.close()
+    for i in 0u64..16 {
+        look.put(look.want("https://x/$i", .Big), ui.ImageId { raw: (i + 1).to_u32() }, 0x112233)
+    }
+    look.drawn()
+    for i in 0u64..16 { let _ = look.get("https://x/$i", .Big) }
+    look.drawn()
+    assert(look.trim().len() == 4 && look.held(.Big) == 12)
+    look.put(look.want("https://x/stage", .Wide), ui.ImageId { raw: 99 }, 0x445566)
+    assert(look.drop_wide().len() == 1 && look.held(.Wide) == 0 && look.tint("https://x/stage") == .Some(0x445566))
+    for i in 0u64..60 {
+        look.drawn()
+        look.put_sign(SignWant { name: "play", rgb: i.to_u32(), side: 32 }, ui.ImageId { raw: (200 + i).to_u32() })
+    }
+    look.drawn()
+    look.drawn()
+    assert(look.trim().len() == 12 && look.signs_held() == 48)
+    assert(look.evict_hidden().len() == 60 && look.held(.Big) == 0 && look.signs_held() == 0)
+    assert(look.tint("https://x/stage") == .Some(0x445566))
 }
 
 test "cover addresses ask for the size that is drawn and share one name" {
@@ -565,7 +588,7 @@ test "a folded sidebar can be opened again with the mouse" {
 }
 
 test "songs to play and songs ahead go to their own lanes, and the rest to the library" {
-    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, std.tasks.PoolTasks, innertube.JscUnlock, innertube.SixLine.Canned("") } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, std.tasks.PoolTasks, innertube.SixLine.Canned("") } {
         provide { http.Client.Stub(.empty()) } {
             let format = "{\"url\":\"https://media.example.invalid/play?clen=5000\",\"mimeType\":\"audio/webm\",\"bitrate\":1000}"
             http.ClientStubCtrl.on_post("/youtubei/v1/visitor_id", 200, "{\"responseContext\":{\"visitorData\":\"g1\"}}")
@@ -858,7 +881,7 @@ test "covers in sight now are fetched before those asked for earlier" {
 }
 
 test "a cover is downloaded once, kept on disk, and the oldest are let go" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, Painter } {
         let cache = "out/test-covers-${std.sys.Clock.now()}"
         tidy_covers(cache, 8)
         defer { let _ = std.sys.Fs.remove_tree(cache) ?? {} }
@@ -1272,7 +1295,7 @@ priv layer Unwatched: lanes.Front {
     fn seen() -> bool { false }
 }
 
-priv fn catalog_news(query: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, std.tasks.Tasks, lanes.Front } {
+priv fn catalog_news(query: str) -> Vec<core.Msg> needs { http.Client, std.sys.Clock, lanes.Front } {
     let queries = std.sync.Channel.unbounded<lanes.Call>()
     let inbox = std.sync.Channel.unbounded<core.Msg>()
     let _ = queries.try_send(.Core(.Search { query: query.clone() }))

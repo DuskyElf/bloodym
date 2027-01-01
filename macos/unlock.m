@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <JavaScriptCore/JavaScriptCore.h>
+#include <stdlib.h>
 
 static NSString *const kShim =
     @"function require(name) { return (lib.lib ?? lib)[name]; }"
@@ -51,6 +52,7 @@ static JSValue *load_direct(JSContext *js, NSString *script) {
 }
 
 static int unlock(NSString *script, NSString *signature, NSString *pace) {
+    setenv("JSC_useJIT", "0", 1);
     JSContext *js = [JSContext new];
     JSValue *solver = load_direct(js, script);
     if (!solver) return 1;

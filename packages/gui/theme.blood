@@ -33,10 +33,10 @@ priv fn font_table(dir: str) -> Vec<(u8, u8, str)> {
         (HALF, 2u8, "$dir/geist-half.ttf"),
         (BOLD, 3u8, "$dir/geist-bold.ttf"),
         (DIGITS, 0u8, "$dir/geist-regular.ttf"),
-        (HINDI, 0u8, "$dir/hind-regular.ttf"),
-        (HINDI_BOLD, 3u8, "$dir/hind-bold.ttf"),
     ]
     if on_mac() { return fonts }
+    fonts.push((HINDI, 0u8, "$dir/hind-regular.ttf"))
+    fonts.push((HINDI_BOLD, 3u8, "$dir/hind-bold.ttf"))
     fonts.push((KANA, 0u8, "Noto Sans CJK JP"))
     fonts.push((KANA_BOLD, 3u8, "Noto Sans CJK JP"))
     fonts.push((HAN, 0u8, "Noto Sans CJK SC"))

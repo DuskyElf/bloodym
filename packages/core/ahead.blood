@@ -1,6 +1,6 @@
 namespace core
 
-priv const PREPARE_MS: u64 = 30_000
+priv const PREPARE_MS: u64 = 20_000
 
 @derive(Eq)
 pub struct Ahead {

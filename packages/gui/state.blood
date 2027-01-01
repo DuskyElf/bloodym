@@ -117,6 +117,7 @@ pub struct State {
     pub eq_import_open: bool = false
     pub eq_import: ui.TextField = ui.TextField {}
     pub eq_cache: EqCache = EqCache {}
+    pub hidden: bool = false
 }
 
 pub struct Thing {

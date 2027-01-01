@@ -1,7 +1,7 @@
 namespace gui
 
 priv fn settle(mut sh: ui.Window, mut look: Covers, s: State) needs { ui.WindowHost } {
-    let w = ui.Scene.open<Msg>(1024, s.w, s.h)
+    let w = ui.Scene.open<Msg>(256, s.w, s.h)
     let nothing: u8 = 0
     let now: u64 = 1_000_000_000
     for _ in 0u64..12 {
@@ -23,7 +23,7 @@ pub fn upload_signs(mut sh: ui.Window, mut look: Covers) -> bool needs { ui.Wind
     any
 }
 
-priv fn upload_fixtures(mut sh: ui.Window, mut look: Covers, dir: str) -> bool needs { ui.WindowHost, std.sys.Fs } {
+priv fn upload_fixtures(mut sh: ui.Window, mut look: Covers, dir: str) -> bool needs { ui.WindowHost, std.sys.Fs, Painter } {
     let any = false
     for x in look.take_wanted() {
         let .Some(p) = fixture_picture(dir, x) else { continue }
@@ -34,7 +34,7 @@ priv fn upload_fixtures(mut sh: ui.Window, mut look: Covers, dir: str) -> bool n
     any
 }
 
-priv fn shoot(mut sh: ui.Window, mut look: Covers, s: State, dir: str, path: str) -> bool needs { ui.WindowHost, std.sys.Fs } {
+priv fn shoot(mut sh: ui.Window, mut look: Covers, s: State, dir: str, path: str) -> bool needs { ui.WindowHost, std.sys.Fs, Painter } {
     for _ in 0u64..4 {
         settle(mut sh, mut look, s)
         let signs = upload_signs(mut sh, mut look)
@@ -289,7 +289,7 @@ fn scene(name: str, dir: str) -> State needs { std.sys.Fs } {
     s
 }
 
-priv fn shoot_scene(s: State, fixtures: str, fonts: str, path: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+priv fn shoot_scene(s: State, fixtures: str, fonts: str, path: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio, Painter } {
     let sh = ui.Window.open(s.w, s.h, "Bloodym", .Dark, .Headless { scale: .Scale1x })
     defer sh.close()
     if !sh.is_open() {
@@ -304,7 +304,7 @@ priv fn shoot_scene(s: State, fixtures: str, fonts: str, path: str) -> u8 needs 
     1
 }
 
-pub fn run_shots(out: str, names: Vec<str>, fixtures: str, fonts: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+pub fn run_shots(out: str, names: Vec<str>, fixtures: str, fonts: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio, Painter } {
     std.sys.Fs.make_dir_all(out) ?? {}
     for name in names {
         let path = "$out/$name.png"

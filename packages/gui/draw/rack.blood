@@ -4,7 +4,11 @@ priv fn draw_rack_head(mut v: ui.View<Msg>, look: Covers, key: str, shelf: core.
     v.row("title", ui.Box { h: px(RACK_HEAD), gap: 8.0, align: .End, pad: pad(0.0, 0.0, 0.0, 14.0) }) { v =>
         word(mut v, "t", shelf.title, type_of(23.0, HALF, TEXT))
         v.describe_heading()
-        v.col("n", ui.Box { pad: pad(0.0, 0.0, 0.0, 3.0) }) { v => line(mut v, "n", shelf.note, .Fill, type_of(14.5, REGULAR, FAINT)) }
+        if shelf.note.is_empty() {
+            v.space()
+        } else {
+            v.col("n", ui.Box { pad: pad(0.0, 0.0, 0.0, 3.0) }) { v => line(mut v, "n", shelf.note, .Fill, type_of(14.5, REGULAR, FAINT)) }
+        }
         if r.most() <= 0.0 { return }
         turner(mut v, look, "back", "left", "Back", off > 0.01, .Turn { key: key.clone(), to: r.back_from(off) })
         turner(mut v, look, "on", "right", "More", off < r.most() - 0.01, .Turn { key: key.clone(), to: r.on_from(off) })
@@ -88,7 +92,7 @@ priv fn draw_tile(mut v: ui.View<Msg>, look: Covers, s: State, nook: Nook, x: Th
     v.stack_ix(0, ui.Box { w: px(w), h: px(64.0), style: v.style(st) }) { v =>
         v.on_click(x.tap(spot))
         bind_nook(mut v, nook)
-        v.row("a", ui.Box { h: .Fill }) { v => cover(mut v, look, "c", x.cover, x.title, 64.0, 0.0) }
+        cover(mut v, look, "c", x.cover, x.title, 64.0, 0.0)
         pour_over(mut v, s, spot, w, 64.0, 8.0, (w - 30.0, 32.0))
         v.row("r", ui.Box { h: .Fill, gap: 12.0, align: .Center, pad: pad(76.0, 0.0, 12.0, 0.0) }) { v =>
             line(mut v, "t", x.title, .Fill, type_of(16.0, MEDIUM, if s.poured(spot) { TEXT } else { x.name_ink() }))

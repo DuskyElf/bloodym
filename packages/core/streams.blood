@@ -1,6 +1,6 @@
 namespace core
 
-pub const MAX_STREAM_CACHE: u64 = 32
+pub const MAX_STREAM_CACHE: u64 = 16
 priv const REFRESH_EARLY_S: u64 = 30
 
 @derive(Eq)

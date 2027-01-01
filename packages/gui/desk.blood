@@ -1,0 +1,109 @@
+namespace gui
+
+priv struct DeskBox {
+    mixes: lanes.MixDesk
+    likes: LikesDesk = LikesDesk {}
+    catalog_account: innertube.Account = innertube.Account {}
+}
+
+priv fn DeskBox.resting(d: DeskBox) -> bool { d.mixes.resting() && d.likes.resting() }
+
+priv fn drain_words(l: Lines) -> bool needs { http.Client, lanes.Front } {
+    let waiting: Vec<lanes.Call> = []
+    if l.lanes.words.drain(mut waiting) == 0 { return false }
+    if waiting[waiting.len() - 1] is .Core(.FetchLyrics { video_id }) {
+        lanes.tell_all(lanes.run_lyrics(video_id, l.lanes.lyric_ids), l.lanes.inbox)
+    }
+    true
+}
+
+priv fn run_fast_item(mut d: DeskBox, call: lanes.Call, mut later: Vec<lanes.Call>, l: Lines) needs { http.Client, std.sys.Clock, std.sys.Fs, lanes.Front } {
+    match call {
+        .Core(.Search { query }) => {
+            let news = lanes.run_search(d.mixes.account, query)
+            let _ = l.lanes.fast.drain(mut later)
+            if !lanes.changes_account(later, d.mixes.account) { lanes.tell_all(news, l.lanes.inbox) }
+        }
+        .Core(.KeepMix { id }) => d.mixes.keep(id)
+        .Mix { id } => lanes.tell_all(d.mixes.open(id), l.lanes.inbox)
+        _ => {}
+    }
+}
+
+priv fn drain_fast(mut d: DeskBox, l: Lines) -> bool needs { http.Client, std.sys.Clock, std.sys.Fs, lanes.Front } {
+    let waiting: Vec<lanes.Call> = []
+    if l.lanes.fast.drain(mut waiting) == 0 { return false }
+    while !waiting.is_empty() {
+        let _ = l.lanes.fast.drain(mut waiting)
+        let later: Vec<lanes.Call> = []
+        for call in lanes.pick_fast(mut d.mixes, move waiting) { run_fast_item(mut d, call, mut later, l) }
+        waiting = move later
+    }
+    true
+}
+
+priv fn drain_likes(mut d: DeskBox, l: Lines) -> bool needs { http.Client, std.sys.Clock, std.os.Libc } {
+    let waiting: Vec<lanes.Call> = []
+    if l.likes.drain(mut waiting) == 0 { return false }
+    for call in waiting {
+        for msg in d.likes.take(call) { tell(l.lanes.inbox, l.wake, msg.clone()) }
+    }
+    true
+}
+
+priv fn newest_find(mut account: innertube.Account, waiting: Vec<lanes.Call>) -> str {
+    let newest = ""
+    for call in waiting {
+        if call is .Session(next) {
+            if next != account { newest = "" }
+            account = next.clone()
+        } else if call is .Core(.Search { query }) {
+            newest = query.clone()
+        }
+    }
+    newest
+}
+
+priv fn drain_finds(mut d: DeskBox, l: Lines) -> bool needs { http.Client, std.sys.Clock, lanes.Front } {
+    let waiting: Vec<lanes.Call> = []
+    if l.finds.drain(mut waiting) == 0 { return false }
+    while !waiting.is_empty() {
+        let _ = l.finds.drain(mut waiting)
+        let query = newest_find(mut d.catalog_account, waiting)
+        waiting = []
+        if query.is_empty() { continue }
+        let found = lanes.run_catalog(d.catalog_account, query)
+        let _ = l.finds.drain(mut waiting)
+        if !lanes.changes_account(waiting, d.catalog_account) { lanes.tell_all([move found], l.lanes.inbox) }
+    }
+    true
+}
+
+priv fn step_desk_calls(mut d: DeskBox, l: Lines) -> bool needs { http.Client, std.sys.Clock, std.sys.Fs, std.os.Libc, lanes.Front } {
+    if drain_words(l) { return true }
+    if drain_fast(mut d, l) { return true }
+    if drain_likes(mut d, l) { return true }
+    drain_finds(mut d, l)
+}
+
+priv fn step_desk_pages(mut d: DeskBox, l: Lines) needs { http.Client, std.sys.Clock, std.os.Libc, lanes.Front } {
+    if !d.mixes.resting() { return lanes.tell_all(d.mixes.turn_page(), l.lanes.inbox) }
+    if !d.likes.resting() { tell(l.lanes.inbox, l.wake, d.likes.turn_page()) }
+}
+
+priv fn desk_open(bell: std.sync.Channel<()>, resting: bool) -> bool {
+    if resting { return (try bell.recv()).ok() is .Some(_) }
+    !(bell.try_recv() is .Err(.Closed))
+}
+
+pub fn desk_worker(dir: str, l: Lines) needs { http.Client, std.sys.Clock, std.sys.Fs, std.os.Libc, lanes.Front } {
+    let d = DeskBox { mixes: lanes.MixDesk { dir: dir.clone() } }
+    while true {
+        if step_desk_calls(mut d, l) {
+            let _ = l.desk_bell.try_recv()
+            continue
+        }
+        if !desk_open(l.desk_bell, d.resting()) { break }
+        if !d.resting() { step_desk_pages(mut d, l) }
+    }
+}

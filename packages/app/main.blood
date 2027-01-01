@@ -23,7 +23,7 @@ priv fn run_cli_search(query: str) -> u8 needs { http.Client, std.sys.Clock, std
 }
 
 priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) -> u8 needs {
-    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, std.tasks.Tasks
+    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.SixLine, std.tasks.Tasks
 } {
     let config = tui.RunConfig { title: "Bloodym", mouse: true }
     let rt = tui.Runtime.new<core.Msg>(120, 36, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
@@ -44,8 +44,7 @@ priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) ->
             let library = fork { lanes.library_worker("", l) }
             let fast = fork { lanes.fast_worker("", l) }
             let words = fork { lanes.words_worker(l) }
-            let now = fork { lanes.stream_worker(innertube.Lock {}, l.streams.now, live, l.inbox) }
-            let ahead = fork { lanes.stream_worker(innertube.Lock {}, l.streams.ahead, false, l.inbox) }
+            let streams = fork { lanes.stream_lanes_worker(innertube.Lock {}, innertube.Lock {}, l.streams, live, l.inbox) }
             let sound = fork { lanes.audio_worker(false, l) }
             status = tui.run(
                 mut rt, mut state, config, wake, l.inbox,
@@ -57,8 +56,7 @@ priv fn run_tui_session(move initial: core.State, live: bool, save_path: str) ->
             let _ = library.join()
             let _ = fast.join()
             let _ = words.join()
-            let _ = now.join()
-            let _ = ahead.join()
+            let _ = streams.join()
             let _ = sound.join()
         }
     }
@@ -110,7 +108,7 @@ priv fn is_headless_flag(flag: str) -> bool {
 }
 
 priv fn dispatch_flag(args: Vec<str>) -> u8 needs {
-    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, std.tasks.Tasks
+    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.SixLine, std.tasks.Tasks
 } {
     if is_headless_flag(args[0]) { return run_headless_cmd(args) }
     if args[0] == "--demo" {
@@ -123,7 +121,7 @@ priv fn dispatch_flag(args: Vec<str>) -> u8 needs {
 }
 
 priv fn dispatch_args(args: Vec<str>) -> u8 needs {
-    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.JscUnlock, innertube.SixLine, std.tasks.Tasks
+    std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, http.Client, audio.Native, innertube.SixLine, std.tasks.Tasks
 } {
     if args.is_empty() {
         let cfg = config_dir()
@@ -145,7 +143,6 @@ pub fn main() -> u8 {
         terminal.TermWakeCtlSys,
         terminal.TermWakeSys,
         audio.Native,
-        innertube.JscUnlock,
         innertube.SixLine.Live,
     } {
         provide { http.HostLookup.CachedWithKey(dns_key, 300_000_000_000u64) } {

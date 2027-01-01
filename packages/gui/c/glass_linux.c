@@ -8,6 +8,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <xcb/xcb.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #define GLASS_MAX_WINS 16u
 #define GLASS_WM_WITHDRAWN 0u
@@ -293,6 +296,16 @@ static void start_watcher(void) {
 void bym_glass_settle(void) {
     if (env_set("WAYLAND_DISPLAY") || !env_set("DISPLAY")) return;
     pthread_once(&glass_once, start_watcher);
+}
+
+void bym_glass_wake(int32_t fd) {
+    (void)fd;
+}
+
+void bym_glass_trim_heap(void) {
+#ifdef __GLIBC__
+    (void)malloc_trim(0);
+#endif
 }
 
 int bym_glass_seen(void) {

@@ -14,18 +14,12 @@ priv fn fault_words(faults: Vec<innertube.Error>) -> str {
     if faults.is_empty() { "" } else { faults[0].explain("Some artists, albums or playlists would not load") }
 }
 
-priv fn run_catalog(account: innertube.Account, query: str) -> core.Msg needs { http.Client, std.sys.Clock, std.tasks.Tasks } {
+pub fn run_catalog(account: innertube.Account, query: str) -> core.Msg needs { http.Client, std.sys.Clock } {
     let faults: Vec<innertube.Error> = []
-    let shelves: Vec<core.Feed> = []
-    scope {
-        let artists = fork { try innertube.search_cards(account, query, .Artists) }
-        let albums = fork { try innertube.search_cards(account, query, .Albums) }
-        let playlists = fork { try innertube.search_cards(account, query, .Playlists) }
-        let a = told(artists.join_ok(), mut faults)
-        let b = told(albums.join_ok(), mut faults)
-        let c = told(playlists.join_ok(), mut faults)
-        shelves = innertube.catalog_feeds(a, b, c)
-    }
+    let a = told(try innertube.search_cards(account, query, .Artists), mut faults)
+    let b = told(try innertube.search_cards(account, query, .Albums), mut faults)
+    let c = told(try innertube.search_cards(account, query, .Playlists), mut faults)
+    let shelves = innertube.catalog_feeds(a, b, c)
     .SearchFound { query: query.clone(), shelves, fault: fault_words(faults) }
 }
 
@@ -44,7 +38,7 @@ priv fn newest_search(mut account: innertube.Account, waiting: Vec<Call>) -> str
     newest
 }
 
-priv fn look_up(mut account: innertube.Account, move waiting: Vec<Call>, calls: std.sync.Channel<Call>, inbox: std.sync.Channel<core.Msg>) -> Vec<Call> needs { http.Client, std.sys.Clock, std.tasks.Tasks, Front } {
+priv fn look_up(mut account: innertube.Account, move waiting: Vec<Call>, calls: std.sync.Channel<Call>, inbox: std.sync.Channel<core.Msg>) -> Vec<Call> needs { http.Client, std.sys.Clock, Front } {
     let _ = calls.drain(mut waiting)
     let query = newest_search(mut account, waiting)
     let later: Vec<Call> = []
@@ -55,7 +49,7 @@ priv fn look_up(mut account: innertube.Account, move waiting: Vec<Call>, calls: 
     later
 }
 
-pub fn catalog_worker(calls: std.sync.Channel<Call>, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, std.tasks.Tasks, Front } {
+pub fn catalog_worker(calls: std.sync.Channel<Call>, inbox: std.sync.Channel<core.Msg>) needs { http.Client, std.sys.Clock, Front } {
     let account = innertube.Account {}
     while (try calls.recv()).ok() is .Some(first) {
         let waiting: Vec<Call> = [move first]

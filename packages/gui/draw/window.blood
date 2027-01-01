@@ -4,6 +4,10 @@ priv const AIM: motion.Token = motion.Token { enter: motion.Spring { duration: 0
 
 pub fn draw(mut v: ui.View<Msg>, look: Covers, s: State) {
     let _ = v.width()
+    if s.hidden {
+        v.rect("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)) }) })
+        return
+    }
     look.drawn()
     let _ = v.spring("aim", (s.shifts % 2).to_f32(), AIM)
     let risen = v.spring("stage", if s.staged() { 1.0 } else { 0.0 }, motion.SETTLE)
