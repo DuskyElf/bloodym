@@ -128,6 +128,8 @@ static void pace_20ms(BymSink *s) {
     pthread_mutex_unlock(&s->mu);
 }
 
+int32_t bym_sink_ready(BymSink *s, int32_t frames) { (void)s; return frames; }
+
 int32_t bym_sink_write(BymSink *s, const float *pcm, int32_t frames, char *err, int32_t cap) {
     (void)err; (void)cap;
     int64_t t = now_us();

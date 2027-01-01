@@ -10,6 +10,7 @@ static struct {
     int corked, ticks, stream_dead, server_silent, stopping;
     uint32_t rate;
     pa_stream_flags_t flags;
+    pa_buffer_attr attr;
 } fake;
 
 static int token;
@@ -73,9 +74,9 @@ void pa_stream_set_write_callback(pa_stream *s, pa_stream_request_cb_t cb, void 
 int pa_stream_connect_playback(pa_stream *s, const char *d, const pa_buffer_attr *a, pa_stream_flags_t f, const pa_cvolume *v, pa_stream *o) {
     (void)s;
     (void)d;
-    (void)a;
     (void)v;
     (void)o;
+    fake.attr = *a;
     fake.flags = f;
     return 0;
 }
@@ -131,9 +132,10 @@ static void pause_corks_and_flush_releases(void) {
 static void a_silent_server_ends_write_and_drain(void) {
     BymSink *s = fresh_sink(1924);
     char err[64];
+    assert(bym_sink_ready(s, 480) == 240 && bym_sink_ready(s, 100) == 100);
     assert(bym_sink_write(s, pcm, 480, err, 64) < 0);
     assert(fake.written == 1920 && strcmp(err, "audio output stalled") == 0);
-    assert(bym_sink_latency_ms(s) == 5);
+    assert(bym_sink_latency_ms(s) == 5 && bym_sink_ready(s, 480) < 0);
     bym_sink_drain(s);
     bym_sink_close(s);
 }
@@ -141,7 +143,7 @@ static void a_silent_server_ends_write_and_drain(void) {
 static void stop_and_dead_streams_do_not_wait(void) {
     BymSink *s = fresh_sink(0);
     fake.stopping = 1;
-    assert(bym_sink_write(s, pcm, 480, NULL, 0) < 0);
+    assert(bym_sink_ready(s, 480) < 0 && bym_sink_write(s, pcm, 480, NULL, 0) < 0);
     fake.stopping = 0;
     fake.stream_dead = 1;
     assert(bym_sink_write(s, pcm, 480, NULL, 0) < 0);
@@ -155,14 +157,23 @@ static void an_unanswered_connection_gives_up(void) {
     assert(!bym_sink_open(48000, (BymStop){ stop_now, NULL }, NULL, 0));
 }
 
+static void expect_forty_ms_buffer(int32_t rate) {
+    uint32_t bytes_per_ms = (uint32_t)rate * BYM_FRAME_BYTES / 1000;
+    printf("%d Hz: tlength %u bytes, %u ms\n", rate, fake.attr.tlength, fake.attr.tlength / bytes_per_ms);
+    assert(fake.attr.tlength / bytes_per_ms == 40 && fake.attr.minreq / bytes_per_ms == 10);
+    assert(fake.attr.tlength % BYM_FRAME_BYTES == 0 && fake.attr.minreq % BYM_FRAME_BYTES == 0);
+    assert(fake.attr.maxlength == fake.attr.tlength * 4);
+}
+
 static void streams_keep_their_native_rate(void) {
     memset(&fake, 0, sizeof(fake));
     assert(bym_sink_device_rate() == 0 && bym_sink_rate(NULL) == 0);
-    int32_t rates[] = { 44100, 48000, 96000 };
+    int32_t rates[] = { 44100, 48000, 192000 };
     for (int i = 0; i < 3; i++) {
         BymSink *s = bym_sink_open(rates[i], (BymStop){ stop_now, NULL }, NULL, 0);
         assert(s && bym_sink_rate(s) == rates[i] && fake.rate == (uint32_t)rates[i]);
         assert(fake.flags & PA_STREAM_ADJUST_LATENCY);
+        expect_forty_ms_buffer(rates[i]);
         bym_sink_close(s);
     }
 }

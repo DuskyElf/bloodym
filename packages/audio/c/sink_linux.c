@@ -119,9 +119,20 @@ static int32_t start_loop(BymSink *s) {
     return pa_threaded_mainloop_start(s->loop);
 }
 
+static pa_buffer_attr forty_ms_buffer(int32_t rate) {
+    uint32_t target = (uint32_t)rate / 25u * BYM_FRAME_BYTES;
+    return (pa_buffer_attr){
+        .maxlength = target * 4u,
+        .tlength = target,
+        .prebuf = (uint32_t)-1,
+        .minreq = (uint32_t)rate / 100u * BYM_FRAME_BYTES,
+        .fragsize = (uint32_t)-1,
+    };
+}
+
 static int32_t connect_stream(BymSink *s) {
     pa_sample_spec spec = { .format = PA_SAMPLE_FLOAT32LE, .rate = (uint32_t)s->rate, .channels = 2 };
-    pa_buffer_attr attr = { .maxlength = 131072, .tlength = 32768, .prebuf = (uint32_t)-1, .minreq = 8192, .fragsize = (uint32_t)-1 };
+    pa_buffer_attr attr = forty_ms_buffer(s->rate);
     pa_stream_flags_t flags = PA_STREAM_INTERPOLATE_TIMING | PA_STREAM_AUTO_TIMING_UPDATE | PA_STREAM_ADJUST_LATENCY;
     s->stream = pa_stream_new(s->ctx, "music", &spec, NULL);
     if (!s->stream) return -1;
@@ -162,13 +173,26 @@ BymSink *bym_sink_open(int32_t sample_rate, BymStop stop, char *err_buf, int32_t
     return NULL;
 }
 
-static int32_t write_some(BymSink *s, const uint8_t *src, size_t len) {
+static int32_t await_room(BymSink *s, size_t len) {
     if (await(s, has_room, BYM_STALL_US) < 0) return -1;
     size_t room = writable_bytes(s);
-    size_t n = len < room ? len : room;
-    if (pa_stream_write(s->stream, src, n, NULL, 0, PA_SEEK_RELATIVE) < 0) return -1;
-    s->frames_since_flush += (int64_t)(n / BYM_FRAME_BYTES);
-    return (int32_t)n;
+    return (int32_t)(len < room ? len : room);
+}
+
+int32_t bym_sink_ready(BymSink *s, int32_t frames) {
+    if (!s || frames <= 0) return 0;
+    pa_threaded_mainloop_lock(s->loop);
+    int32_t bytes = await_room(s, (size_t)frames * BYM_FRAME_BYTES);
+    pa_threaded_mainloop_unlock(s->loop);
+    return bytes < 0 ? -1 : bytes / (int32_t)BYM_FRAME_BYTES;
+}
+
+static int32_t write_some(BymSink *s, const uint8_t *src, size_t len) {
+    int32_t n = await_room(s, len);
+    if (n < 0) return -1;
+    if (pa_stream_write(s->stream, src, (size_t)n, NULL, 0, PA_SEEK_RELATIVE) < 0) return -1;
+    s->frames_since_flush += n / (int32_t)BYM_FRAME_BYTES;
+    return n;
 }
 
 static int32_t write_all(BymSink *s, const uint8_t *src, size_t left) {

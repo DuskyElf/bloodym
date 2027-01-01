@@ -10,8 +10,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#define BYM_AQ_BUFS 8
-#define BYM_AQ_BYTES 16384
+#define BYM_AQ_BUFS 4
+#define BYM_NO_BUF (-1)
 #define BYM_AQ_ALL ((1u << BYM_AQ_BUFS) - 1u)
 #define BYM_FRAME_BYTES 8u
 #define BYM_WAIT_MS 50
@@ -31,6 +31,9 @@ struct BymSink {
     BymStop stop;
     int64_t queued_frames;
     int64_t device_ms;
+    int32_t buf_frames;
+    int32_t filling;
+    int32_t filled;
     uint32_t free_mask;
     int32_t rate;
     int32_t started;
@@ -64,7 +67,7 @@ static AudioStreamBasicDescription pcm_desc(int32_t rate) {
 
 static int32_t alloc_buffers(BymSink *s) {
     for (uint32_t i = 0; i < BYM_AQ_BUFS; i++) {
-        if (AudioQueueAllocateBuffer(s->queue, BYM_AQ_BYTES, &s->bufs[i]) != noErr) return -1;
+        if (AudioQueueAllocateBuffer(s->queue, (UInt32)s->buf_frames * BYM_FRAME_BYTES, &s->bufs[i]) != noErr) return -1;
         s->free_mask |= (1u << i);
     }
     return 0;
@@ -112,6 +115,8 @@ BymSink *bym_sink_open(int32_t sample_rate, BymStop stop, char *err_buf, int32_t
     BymSink *s = (BymSink *)calloc(1, sizeof(BymSink));
     if (!s) return NULL;
     s->rate = sample_rate;
+    s->buf_frames = sample_rate / 100 + (sample_rate % 100 != 0);
+    s->filling = BYM_NO_BUF;
     s->stop = stop;
     pthread_mutex_init(&s->mu, NULL);
     pthread_cond_init(&s->cv, NULL);
@@ -158,7 +163,7 @@ static int32_t wait_for_buf(BymSink *s) {
 }
 
 static int32_t take_free_buf(BymSink *s) {
-    int32_t idx = -1;
+    int32_t idx = BYM_NO_BUF;
     pthread_mutex_lock(&s->mu);
     if (wait_for_buf(s) == 0) {
         idx = 0;
@@ -175,11 +180,22 @@ static void give_back(BymSink *s, int32_t idx) {
     pthread_mutex_unlock(&s->mu);
 }
 
-static void rewind_if_dry(BymSink *s) {
+static void rewind_queue(BymSink *s) {
     pthread_mutex_lock(&s->mu);
-    int32_t dry = s->free_mask == BYM_AQ_ALL;
+    int32_t started = s->started;
+    s->started = 0;
+    s->held = 0;
+    s->queued_frames = 0;
+    pthread_cond_broadcast(&s->cv);
     pthread_mutex_unlock(&s->mu);
-    if (dry) bym_sink_flush(s);
+    if (started) AudioQueueStop(s->queue, true);
+}
+
+static void rewind_if_dry(BymSink *s, int32_t idx) {
+    pthread_mutex_lock(&s->mu);
+    int32_t dry = (s->free_mask | 1u << idx) == BYM_AQ_ALL;
+    pthread_mutex_unlock(&s->mu);
+    if (dry) rewind_queue(s);
 }
 
 static int64_t device_latency_ms(void) {
@@ -229,44 +245,59 @@ static OSStatus start_queue(BymSink *s) {
     return noErr;
 }
 
-static OSStatus enqueue(BymSink *s, int32_t idx, const uint8_t *src, uint32_t len) {
+static OSStatus enqueue_filled(BymSink *s) {
+    int32_t idx = s->filling;
+    int32_t frames = s->filled;
     AudioQueueBufferRef b = s->bufs[idx];
-    memcpy(b->mAudioData, src, len);
-    b->mAudioDataByteSize = len;
+    s->filling = BYM_NO_BUF;
+    s->filled = 0;
+    rewind_if_dry(s, idx);
+    b->mAudioDataByteSize = (UInt32)frames * BYM_FRAME_BYTES;
     OSStatus st = AudioQueueEnqueueBuffer(s->queue, b, 0, NULL);
     if (st != noErr) {
         give_back(s, idx);
         return st;
     }
     pthread_mutex_lock(&s->mu);
-    s->queued_frames += len / BYM_FRAME_BYTES;
+    s->queued_frames += frames;
     pthread_mutex_unlock(&s->mu);
     return start_queue(s);
 }
 
-static int32_t write_chunk(BymSink *s, const uint8_t *src, uint32_t len, char *err_buf, int32_t err_cap) {
-    rewind_if_dry(s);
-    int32_t idx = take_free_buf(s);
-    OSStatus st = idx < 0 ? noErr : enqueue(s, idx, src, len);
-    if (idx >= 0 && st == noErr) return 0;
+static int32_t claim_buf(BymSink *s) {
+    if (s->filling == BYM_NO_BUF) s->filling = take_free_buf(s);
+    return s->filling == BYM_NO_BUF ? -1 : 0;
+}
+
+int32_t bym_sink_ready(BymSink *s, int32_t frames) {
+    if (!s || !s->queue || frames <= 0) return 0;
+    if (claim_buf(s) < 0) return -1;
+    int32_t room = s->buf_frames - s->filled;
+    return frames < room ? frames : room;
+}
+
+static OSStatus fill(BymSink *s, const float *pcm, int32_t frames) {
+    float *to = (float *)s->bufs[s->filling]->mAudioData + (size_t)s->filled * 2;
+    memcpy(to, pcm, (size_t)frames * BYM_FRAME_BYTES);
+    s->filled += frames;
+    return s->filled == s->buf_frames ? enqueue_filled(s) : noErr;
+}
+
+static int32_t write_some(BymSink *s, const float *pcm, int32_t frames, char *err_buf, int32_t err_cap) {
+    int32_t n = bym_sink_ready(s, frames);
+    OSStatus st = n < 0 ? noErr : fill(s, pcm, n);
+    if (n >= 0 && st == noErr) return n;
     put_os_err(err_buf, err_cap, st);
     return -1;
 }
 
-static uint32_t chunk_len(uint32_t rem) {
-    return rem > BYM_AQ_BYTES ? BYM_AQ_BYTES : rem;
-}
-
 int32_t bym_sink_write(BymSink *s, const float *pcm, int32_t frames, char *err_buf, int32_t err_cap) {
     if (!s || !s->queue) return 0;
-    if (frames <= 0) return 0;
-    const uint8_t *ptr = (const uint8_t *)pcm;
-    uint32_t rem = (uint32_t)frames * BYM_FRAME_BYTES;
-    while (rem > 0) {
-        uint32_t n = chunk_len(rem);
-        if (write_chunk(s, ptr, n, err_buf, err_cap) < 0) return -1;
-        ptr += n;
-        rem -= n;
+    while (frames > 0) {
+        int32_t n = write_some(s, pcm, frames, err_buf, err_cap);
+        if (n < 0) return -1;
+        pcm += (size_t)n * 2;
+        frames -= n;
     }
     return 0;
 }
@@ -284,10 +315,11 @@ int64_t bym_sink_latency_ms(BymSink *s) {
     pthread_mutex_lock(&s->mu);
     int32_t started = s->started;
     int64_t queued = s->queued_frames;
+    int64_t unsent = s->filled;
     int64_t dev = s->device_ms;
     pthread_mutex_unlock(&s->mu);
     if (!started) return 0;
-    return (queued - played_frames(s, queued)) * 1000 / s->rate + dev;
+    return (queued - played_frames(s, queued) + unsent) * 1000 / s->rate + dev;
 }
 
 static int32_t is_running(BymSink *s) {
@@ -302,6 +334,7 @@ static void wait_until_played(BymSink *s) {
 
 void bym_sink_drain(BymSink *s) {
     if (!s || !s->queue) return;
+    if (s->filled > 0) enqueue_filled(s);
     pthread_mutex_lock(&s->mu);
     int32_t started = s->started;
     pthread_mutex_unlock(&s->mu);
@@ -341,14 +374,10 @@ void bym_sink_wake(BymSink *s) {
 
 void bym_sink_flush(BymSink *s) {
     if (!s || !s->queue) return;
-    pthread_mutex_lock(&s->mu);
-    int32_t started = s->started;
-    s->started = 0;
-    s->held = 0;
-    s->queued_frames = 0;
-    pthread_cond_broadcast(&s->cv);
-    pthread_mutex_unlock(&s->mu);
-    if (started) AudioQueueStop(s->queue, true);
+    if (s->filling != BYM_NO_BUF) give_back(s, s->filling);
+    s->filling = BYM_NO_BUF;
+    s->filled = 0;
+    rewind_queue(s);
 }
 
 void bym_sink_close(BymSink *s) {
